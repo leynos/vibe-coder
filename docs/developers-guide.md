@@ -426,9 +426,9 @@ export interface RunIndex {
 export type GameStateRepository = RunIndex & SnapshotStore & EventLog;
 ```
 
-Members are property-style rather than methods so that
-`strictFunctionTypes` checks adapter parameters contravariantly, catching an
-adapter that narrows a port's parameter type.
+Members are property-style rather than methods so that `strictFunctionTypes`
+checks adapter parameters contravariantly, catching an adapter that narrows a
+port's parameter type.
 
 A port must:
 

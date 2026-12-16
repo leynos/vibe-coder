@@ -21,14 +21,11 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { findDomainPlaceholderViolations } from "./domain-placeholder-rules";
 import type { SourceFileInput } from "./import-boundaries";
 import { type DomainPlaceholderViolation, formatViolation } from "./placeholder-violation";
-
-export { findDomainPlaceholderViolations } from "./domain-placeholder-rules";
-export { type DomainPlaceholderViolation, formatViolation } from "./placeholder-violation";
 
 /**
  * Number of `@placeholder:` markers the guarded subtree is allowed to contain.
@@ -78,9 +75,9 @@ export function getDomainSourceFiles(projectRoot: string): SourceFileInput[] {
   // `dot: true` is essential: a hidden file under a guarded root must not be
   // the one place a permissive type can hide.
   const glob = new Bun.Glob(GUARDED_GLOB);
-  return Array.from(glob.scanSync({ cwd: projectRoot, dot: true })).map((path) => ({
-    path,
-    sourceText: readFileSync(resolve(projectRoot, path), "utf8"),
+  return [...glob.scanSync({ cwd: projectRoot, dot: true })].map((file) => ({
+    path: file,
+    sourceText: readFileSync(path.resolve(projectRoot, file), "utf8"),
   }));
 }
 

@@ -40,6 +40,22 @@ import {
   tickIndex,
 } from "@domain/model/branded";
 
+/**
+ * Widen a branded value back to its underlying primitive.
+ *
+ * A brand adds only a phantom type, so this is an ordinary, checked widening
+ * rather than a cast: if a constructor ever changed the primitive type, the
+ * assignment inside would stop compiling.
+ *
+ * @example
+ * ```ts
+ * unbrand(runId("run-1")); // "run-1"
+ * ```
+ */
+function unbrand<T, B extends string>(value: Brand<T, B>): T {
+  return value;
+}
+
 describe("branded primitives", () => {
   // Each constructor is a cast, so the only thing worth asserting is that it
   // returns its input unchanged. The runtime value is compared with the
@@ -49,41 +65,41 @@ describe("branded primitives", () => {
   // table would call each constructor through a union of function types,
   // which intersects their parameter types and hides a signature change.
   it("runId returns its input unchanged", () => {
-    expect(runId("run-1") as unknown as string).toBe("run-1");
+    expect<string | number>(unbrand(runId("run-1"))).toBe("run-1");
   });
 
   it("seed returns a numeric seed unchanged", () => {
-    expect(seed(42) as unknown as number).toBe(42);
+    expect<string | number>(unbrand(seed(42))).toBe(42);
   });
 
   it("seed returns a string seed unchanged, as ADR-005 requires", () => {
-    expect(seed("tiny-dragon") as unknown as string).toBe("tiny-dragon");
+    expect<string | number>(unbrand(seed("tiny-dragon"))).toBe("tiny-dragon");
   });
 
   it("tickIndex returns its input unchanged", () => {
-    expect(tickIndex(7) as unknown as number).toBe(7);
+    expect<string | number>(unbrand(tickIndex(7))).toBe(7);
   });
 
   it("stageId returns its input unchanged", () => {
-    expect(stageId("garage") as unknown as string).toBe("garage");
+    expect<string | number>(unbrand(stageId("garage"))).toBe("garage");
   });
 
   it("assetId returns its input unchanged", () => {
-    expect(assetId("sprite/desk") as unknown as string).toBe("sprite/desk");
+    expect<string | number>(unbrand(assetId("sprite/desk"))).toBe("sprite/desk");
   });
 
   it("isoTimestamp returns its input unchanged", () => {
-    expect(isoTimestamp("2026-12-16T00:00:00.000Z") as unknown as string).toBe(
+    expect<string | number>(unbrand(isoTimestamp("2026-12-16T00:00:00.000Z"))).toBe(
       "2026-12-16T00:00:00.000Z",
     );
   });
 
   it("monotonicMillis returns its input unchanged", () => {
-    expect(monotonicMillis(1234) as unknown as number).toBe(1234);
+    expect<string | number>(unbrand(monotonicMillis(1234))).toBe(1234);
   });
 
   it("substreamLabel returns its input unchanged", () => {
-    expect(substreamLabel("incidents") as unknown as string).toBe("incidents");
+    expect<string | number>(unbrand(substreamLabel("incidents"))).toBe("incidents");
   });
 
   it("keeps a brand assignable to its underlying primitive", () => {
@@ -280,9 +296,12 @@ void acceptTelemetryEvent;
 void acceptPlaceholders;
 
 // RunState and RunSummary are distinct nominal types.
+// The cast is intentionally unsound: it is the input the directive rejects.
+// SAFETY: never executed; the assertion exists only to fail compilation.
 // @ts-expect-error: a RunState is not a RunSummary.
 acceptRunSummary({} as RunState);
 
 // A TelemetryEvent is not a DomainEvent.
+// SAFETY: never executed; the assertion exists only to fail compilation.
 // @ts-expect-error: the placeholders do not collapse into one another.
 acceptTelemetryEvent({} as DomainEvent);

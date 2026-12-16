@@ -10,12 +10,10 @@
 
 import { describe, expect, it } from "bun:test";
 
-import {
-  findDomainPlaceholderViolations,
-  formatViolation,
-  PLACEHOLDER_BUDGET,
-} from "../scripts/check-domain-placeholders";
+import { PLACEHOLDER_BUDGET } from "../scripts/check-domain-placeholders";
+import { findDomainPlaceholderViolations } from "../scripts/domain-placeholder-rules";
 import type { SourceFileInput } from "../scripts/import-boundaries";
+import { formatViolation } from "../scripts/placeholder-violation";
 import { importHygieneRejections } from "./import-hygiene-rejections";
 
 /**

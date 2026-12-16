@@ -120,6 +120,7 @@ function fakeRepository(): GameStateRepository {
       return Promise.resolve();
     },
     load: (id: RunId) => Promise.resolve(runs.get(id)),
+    // SAFETY: an empty archive listing is a valid, fully-typed value.
     list: () => Promise.resolve([] as readonly RunSummary[]),
     putSnapshot: (snapshot: RunSnapshot) => {
       snapshots.set(`${snapshot.runId}@${snapshot.tick}`, snapshot);
@@ -128,7 +129,7 @@ function fakeRepository(): GameStateRepository {
     latestSnapshot: (id: RunId) => {
       const matching = [...snapshots.values()]
         .filter((snapshot) => snapshot.runId === id)
-        .sort((left, right) => left.tick - right.tick);
+        .toSorted((left, right) => left.tick - right.tick);
       return Promise.resolve(matching.at(-1));
     },
     snapshotAt: (key) => Promise.resolve(snapshots.get(`${key[0]}@${key[1]}`)),
@@ -205,6 +206,7 @@ describe("GameStateRepository", () => {
   it("supports the save, append, load-latest, replay-since sequence", async () => {
     const repository = fakeRepository();
     const id = runId("run-1");
+    // SAFETY: the fake repository stores and returns state opaquely.
     const state = {} as RunState;
 
     await repository.save(state);
@@ -218,6 +220,8 @@ describe("GameStateRepository", () => {
     // Sequence 5 is already folded into the snapshot. It stays in the log so
     // that a cursor off-by-one (replaying from `lastAppliedSequence` rather
     // than after it) shows up as a duplicated event rather than passing.
+    // SAFETY: the placeholders are opaque by design; this fake stores events
+    // without inspecting them, which is exactly the adapter's contract.
     await repository.appendEvents([
       { runId: id, tick: tickIndex(11), sequence: 5, event: {} as DomainEvent },
       { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
@@ -272,6 +276,7 @@ describe("AudioEventSink and TelemetrySink", () => {
     // The `void` return is the contract: a sink hands back nothing, so there is
     // no value a caller could branch on or await.
     const emitted = sink.emit({ tag: "commit" });
+    // SAFETY: the fake sink only counts records; it never reads the event.
     const recorded = events.record({} as TelemetryEvent);
 
     expect(emitted).toBeUndefined();
@@ -289,6 +294,7 @@ describe("AudioEventSink and TelemetrySink", () => {
 
 describe("AssetCatalogue", () => {
   it("reports absence as undefined rather than throwing", async () => {
+    // SAFETY: the catalogue only stores and returns the value opaquely.
     const asset = {} as LoadedAsset;
     const catalogue = fakeAssetCatalogue(new Map([["sprite/desk", asset]]));
 

@@ -154,8 +154,8 @@ from it, that divergence is called out explicitly.
   sink) is deferred, not forgotten: roadmap item 1.2.2 scopes to six ports, and
   self-play telemetry arrives in phase 5.
 - Enforcement: `bun run lint:imports` checks layer direction, Biome
-  `noRestrictedImports` blocks literal browser and adapter imports (React, React
-  DOM, Dexie, and the application and adapter groups) in domain files, and
+  `noRestrictedImports` blocks literal browser and adapter imports (React,
+  React DOM, Dexie, and the application and adapter groups) in domain files, and
   `bun run lint:domain-placeholders` (new in roadmap 1.2.2) bans
   `any`/`unknown`, validates `@placeholder:` markers against a checked-in
   budget, and permits no third-party or value imports in `src/domain/model` and

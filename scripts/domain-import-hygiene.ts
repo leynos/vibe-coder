@@ -22,7 +22,7 @@
  * ```
  */
 
-import { posix } from "node:path";
+import posix from "node:path";
 
 import ts from "typescript";
 
@@ -86,9 +86,12 @@ export function findImportHygieneViolations(
     // branch sees.
     if (ts.isImportEqualsDeclaration(node)) {
       const reference = node.moduleReference;
-      if (ts.isExternalModuleReference(reference) && reference.expression) {
-        const expression = reference.expression;
-        if (ts.isStringLiteral(expression)) {
+      if (ts.isExternalModuleReference(reference)) {
+        const expression: ts.Expression | undefined = reference.expression;
+        // `import X = require()` always carries an expression, but
+        // `import X = Y` does not, and the node type does not distinguish them.
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- external reference may lack an expression
+        if (expression !== undefined && ts.isStringLiteral(expression)) {
           record(node, expression.text, node.isTypeOnly);
         }
       }
@@ -107,9 +110,11 @@ export function findImportHygieneViolations(
     // A runtime `import()` is always a value import, and a computed argument
     // cannot be checked, so both are rejected outright.
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const [argument] = node.arguments;
+      const argument = node.arguments.at(0);
       const importPath =
-        argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
+        argument !== undefined && ts.isStringLiteralLike(argument)
+          ? argument.text
+          : "a computed specifier";
       recordDirect(
         node,
         `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
@@ -180,7 +185,7 @@ function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
 
   // Only the statement-level modifier erases the import under
   // `verbatimModuleSyntax`; an inline `type` on named bindings still emits.
-  return clause.isTypeOnly;
+  return clause.phaseModifier === ts.SyntaxKind.TypeKeyword;
 }
 
 /**
@@ -214,9 +219,8 @@ function describeImportViolation(
   }
 
   if (importPath.startsWith(".")) {
-    return isInsideDomain(posix.normalize(posix.join(posix.dirname(sourcePath), importPath)))
-      ? null
-      : outsideDomain;
+    const resolved = posix.normalize(posix.join(posix.dirname(sourcePath), importPath));
+    return isInsideDomain(resolved) ? null : outsideDomain;
   }
 
   return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;

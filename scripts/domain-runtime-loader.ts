@@ -118,9 +118,8 @@ export function isLoaderValueReference(node: ts.Node): boolean {
  * ```
  */
 function isMetaPropertySource(node: ts.Node): boolean {
-  const parent = node.parent;
+  const parent: ts.Node = node.parent;
   return (
-    parent !== undefined &&
     ts.isVariableDeclaration(parent) &&
     parent.initializer !== undefined &&
     ts.isMetaProperty(unwrapExpression(parent.initializer))
@@ -138,12 +137,7 @@ function isMetaPropertySource(node: ts.Node): boolean {
  * ```
  */
 function isLoaderReceiverSource(node: ts.Node): boolean {
-  const parent = node.parent;
-
-  if (parent === undefined) {
-    return false;
-  }
-
+  const parent: ts.Node = node.parent;
   return ts.isVariableDeclaration(parent) && isLoaderReceiverExpression(parent.initializer);
 }
 
@@ -195,7 +189,9 @@ function unwrapExpression(expression: ts.Expression): ts.Expression {
  * ```
  */
 function isNestedInMetaPropertyAccess(node: ts.Node): boolean {
-  const parent = node.parent;
+  // The SourceFile root has no parent, despite TypeScript's non-optional type.
+  const parent: ts.Node | undefined = node.parent;
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- the root node has no parent
   if (parent === undefined || !ts.isPropertyAccessExpression(parent) || parent.name !== node) {
     return false;
   }
@@ -248,11 +244,7 @@ function isLoaderName(node: ts.Node): boolean {
  * ```
  */
 function isDeclarationName(node: ts.Node): boolean {
-  const parent = node.parent;
-
-  if (parent === undefined) {
-    return false;
-  }
+  const parent: ts.Node = node.parent;
 
   if (ts.isPropertyAssignment(parent) && parent.name === node) {
     return true;
@@ -307,8 +299,11 @@ function isDeclarationName(node: ts.Node): boolean {
  * ```
  */
 function isTypePosition(node: ts.Node): boolean {
+  // TypeScript types `parent` as always present, but it is absent on
+  // synthesized nodes and on the root.
   let current: ts.Node | undefined = node.parent;
 
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- runtime parent can be absent
   while (current !== undefined) {
     if (ts.isExpressionWithTypeArguments(current)) {
       // `extends f()` evaluates `f`; `extends Base<T>` only names a type.

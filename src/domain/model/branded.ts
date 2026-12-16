@@ -23,7 +23,10 @@
  * type UserId = Brand<string, "UserId">;
  * ```
  */
-export type Brand<T, B extends string> = T & { readonly __brand: B };
+export type Brand<T, B extends string> = T & {
+  /** Phantom tag distinguishing one brand from another; never present at runtime. */
+  readonly __brand: B;
+};
 
 /** Identifier of one playthrough. */
 export type RunId = Brand<string, "RunId">;
@@ -73,7 +76,11 @@ export type SubstreamLabel = Brand<string, "SubstreamLabel">;
  * runId("run-1"); // RunId
  * ```
  */
-export const runId = (value: string): RunId => value as RunId;
+export const runId = (value: string): RunId => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as RunId;
+};
 
 /**
  * Brand a user-facing seed.
@@ -87,7 +94,11 @@ export const runId = (value: string): RunId => value as RunId;
  * seed("tiny-dragon"); // Seed
  * ```
  */
-export const seed = (value: number | string): Seed => value as Seed;
+export const seed = (value: number | string): Seed => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as Seed;
+};
 
 /**
  * Brand a tick counter.
@@ -100,7 +111,11 @@ export const seed = (value: number | string): Seed => value as Seed;
  * tickIndex(7); // TickIndex
  * ```
  */
-export const tickIndex = (value: number): TickIndex => value as TickIndex;
+export const tickIndex = (value: number): TickIndex => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as TickIndex;
+};
 
 /**
  * Brand a stage identifier.
@@ -113,7 +128,11 @@ export const tickIndex = (value: number): TickIndex => value as TickIndex;
  * stageId("garage"); // StageId
  * ```
  */
-export const stageId = (value: string): StageId => value as StageId;
+export const stageId = (value: string): StageId => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as StageId;
+};
 
 /**
  * Brand an asset identifier.
@@ -126,7 +145,11 @@ export const stageId = (value: string): StageId => value as StageId;
  * assetId("sprite/desk"); // AssetId
  * ```
  */
-export const assetId = (value: string): AssetId => value as AssetId;
+export const assetId = (value: string): AssetId => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as AssetId;
+};
 
 /**
  * Brand an ISO-8601 instant.
@@ -139,7 +162,11 @@ export const assetId = (value: string): AssetId => value as AssetId;
  * isoTimestamp("2026-12-16T00:00:00.000Z"); // IsoTimestamp
  * ```
  */
-export const isoTimestamp = (value: string): IsoTimestamp => value as IsoTimestamp;
+export const isoTimestamp = (value: string): IsoTimestamp => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as IsoTimestamp;
+};
 
 /**
  * Brand a monotonic millisecond reading.
@@ -152,7 +179,11 @@ export const isoTimestamp = (value: string): IsoTimestamp => value as IsoTimesta
  * monotonicMillis(1234); // MonotonicMillis
  * ```
  */
-export const monotonicMillis = (value: number): MonotonicMillis => value as MonotonicMillis;
+export const monotonicMillis = (value: number): MonotonicMillis => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as MonotonicMillis;
+};
 
 /**
  * Brand a random substream label.
@@ -165,4 +196,8 @@ export const monotonicMillis = (value: number): MonotonicMillis => value as Mono
  * substreamLabel("incidents"); // SubstreamLabel
  * ```
  */
-export const substreamLabel = (value: string): SubstreamLabel => value as SubstreamLabel;
+export const substreamLabel = (value: string): SubstreamLabel => {
+  // SAFETY: a brand adds only a phantom type, so the runtime value is
+  // identical to the arguments; there is no shape to validate.
+  return value as SubstreamLabel;
+};

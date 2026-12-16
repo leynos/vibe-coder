@@ -1,9 +1,8 @@
 # Define the driven-port interfaces (roadmap 1.2.2)
 
-This ExecPlan (execution plan) is a living document. The sections
-`Constraints`, `Tolerances`, `Risks`, `Progress`, `Surprises & Discoveries`,
-`Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work
-proceeds.
+This ExecPlan (execution plan) is a living document. The sections `Constraints`,
+`Tolerances`, `Risks`, `Progress`, `Surprises & Discoveries`, `Decision Log`,
+and `Outcomes & Retrospective` must be kept up to date as work proceeds.
 
 Status: COMPLETE
 
@@ -20,7 +19,7 @@ of reworking interfaces repeatedly.
 The six ports are `GameStateRepository`, `Clock`, `RandomSource`,
 `AudioEventSink`, `AssetCatalogue`, and `TelemetrySink`. They live in
 `src/domain/ports/` per HLD §"Module layout" and
-`docs/adr-002-adopt-hexagonal-architecture-for-domain-boundaries.md`
+`docs/adrs/adr-0002-adopt-hexagonal-architecture-for-domain-boundaries.md`
 §"Decision outcome".
 
 What an observer can verify after this change:
@@ -32,8 +31,8 @@ What an observer can verify after this change:
    an application module, or any third-party runtime package.
 3. `bun test` passes a new suite that (a) proves each port is *implementable*
    (a trivial in-line fake satisfies it), (b) proves the barrel re-exports all
-   six ports, (c) pins the strict-mode behaviours the ports depend on, and
-   (d) proves the placeholder-honesty guard fires when a placeholder is made
+   six ports, (c) pins the strict-mode behaviours the ports depend on, and (d)
+   proves the placeholder-honesty guard fires when a placeholder is made
    permissive or left behind.
 4. `bun ff` (the full-fidelity gate: lint, types, unit, a11y, semantic lints,
    e2e) succeeds with no errors, failures, or violations.
@@ -55,10 +54,10 @@ Hard invariants. Violation requires escalation, not a workaround.
   `type`, and type-alias declarations — no classes, functions, constants, or
   runtime values. (Branded-type *constructors* are runtime helpers and belong in
   `src/domain/model/`, not in port files.)
-- **No new dependencies.** Do not add `neverthrow`, `pure-rand`, `zod`/`valibot`,
-  or any package. `pure-rand` is prior-art *inspiration* for the immutable RNG
-  shape only; it must never be imported into domain code (ADR-005
-  §"Property-test separation").
+- **No new dependencies.** Do not add `neverthrow`, `pure-rand`,
+  `zod`/`valibot`, or any package. `pure-rand` is prior-art *inspiration* for
+  the immutable RNG shape only; it must never be imported into domain code
+  (ADR-005 §"Property-test separation").
 - **Determinism contracts hold.** `RandomSource` must be a pure, immutable,
   snapshot-serializable contract consistent with the accepted sfc32 PRNG
   (ADR-005). `Clock` must not be reachable from the pure tick.
@@ -83,9 +82,9 @@ Stop and escalate when any of these is breached:
 - **Dependencies.** If any task seems to require a new runtime or dev
   dependency, stop and escalate.
 - **Interface conflict.** If a port signature cannot be expressed without either
-  (a) importing an adapter/browser type, or (b) leaking a storage detail
-  (Dexie compound keys, schema-version integers, IndexedDB cursors) into the
-  domain, stop and escalate.
+  (a) importing an adapter/browser type, or (b) leaking a storage detail (Dexie
+  compound keys, schema-version integers, IndexedDB cursors) into the domain,
+  stop and escalate.
 - **Aggregate ownership.** If compiling a port appears to require defining the
   *real* shape of a 1.3.1 aggregate (more than an opaque brand), stop and
   escalate — that is 1.3.1's work.
@@ -98,57 +97,50 @@ Stop and escalate when any of these is breached:
 
 - Risk: A permissive placeholder aggregate (`type RunState = unknown` /
   `Record<string, unknown>` / `{}`) lets downstream code compile against a lie,
-  detonating when 1.3.1 lands the real shape.
-  Severity: high. Likelihood: medium.
-  Mitigation: placeholders are **opaque branded dead-ends** (`{ readonly
-  __placeholder: "RunState@1.3.1" }`); a new guard bans `any`/`unknown`/bare
-  `Record<string, unknown>` as types in `domain/model` and `domain/ports`.
+  detonating when 1.3.1 lands the real shape. Severity: high. Likelihood:
+  medium. Mitigation: placeholders are **opaque branded dead-ends**
+  (`{ readonly __placeholder: "RunState@1.3.1" }`); a new guard bans
+  `any`/`unknown`/bare `Record<string, unknown>` as types in `domain/model` and
+  `domain/ports`.
 - Risk: Placeholders silently survive into production because `@placeholder`
-  is just a comment that nothing enforces.
-  Severity: high. Likelihood: medium.
+  is just a comment that nothing enforces. Severity: high. Likelihood: medium.
   Mitigation: a marker-budget guard (`scripts/check-domain-placeholders.ts`)
   counts markers against a checked-in budget and validates their format; each
   downstream task must drive its markers to zero. A forward-reference is added
   to roadmap 1.3.1's success criteria.
 - Risk: The import-boundary guard's package ban is an allow-list-by-omission, so
   a port could import an arbitrary npm package (e.g. `pure-rand`) and pass.
-  Severity: high. Likelihood: low.
-  Mitigation: extend the guard so `domain/ports` and `domain/model` permit no
-  external-package imports at all.
+  Severity: high. Likelihood: low. Mitigation: extend the guard so
+  `domain/ports` and `domain/model` permit no external-package imports at all.
 - Risk: `GameStateRepository` is shaped from intuition rather than ADR-004,
-  causing rework when the Dexie adapter (1.4.x) lands.
-  Severity: medium. Likelihood: medium.
-  Mitigation: shape it from ADR-004; segregate into `RunIndex` / `SnapshotStore`
-  / `EventLog`; keep only domain concepts (run id, tick index, monotonic
-  sequence, opaque snapshot, `since(sequence)` cursor); write a compile-only
-  contract test proving "save snapshot → append events → load latest → replay
-  since N" is expressible without storage vocabulary.
+  causing rework when the Dexie adapter (1.4.x) lands. Severity: medium.
+  Likelihood: medium. Mitigation: shape it from ADR-004; segregate into
+  `RunIndex` / `SnapshotStore` / `EventLog`; keep only domain concepts (run id,
+  tick index, monotonic sequence, opaque snapshot, `since(sequence)` cursor);
+  write a compile-only contract test proving "save snapshot → append events →
+  load latest → replay since N" is expressible without storage vocabulary.
 - Risk: Strict-mode flags (`verbatimModuleSyntax`, `isolatedModules`,
   `exactOptionalPropertyTypes`) break a "trivial" types-only file in
-  non-obvious ways.
-  Severity: low. Likelihood: medium.
-  Mitigation: mandate `export type`/`import type` in all new files and barrels;
-  add a test that pins `exactOptionalPropertyTypes` behaviour.
+  non-obvious ways. Severity: low. Likelihood: medium. Mitigation: mandate
+  `export type`/`import type` in all new files and barrels; add a test that pins
+  `exactOptionalPropertyTypes` behaviour.
 - Risk: A `ports → model → ports` import cycle if shared value types are placed
-  in `ports/`.
-  Severity: medium. Likelihood: low.
-  Mitigation: branded primitives, `RandomSourceSnapshot`, `AudioEvent`, and all
-  cross-cutting value types live in `domain/model/`; ports depend on model,
-  never the reverse.
+  in `ports/`. Severity: medium. Likelihood: low. Mitigation: branded
+  primitives, `RandomSourceSnapshot`, `AudioEvent`, and all cross-cutting value
+  types live in `domain/model/`; ports depend on model, never the reverse.
 
 ## Progress
 
 - [x] M0. Tooling guardrails: placeholder-honesty guard + import-guard
   extension, with their own unit tests. (red → green)
 - [x] M1. Domain model seam: branded primitives + constructors,
-  `RandomSourceSnapshot`, `AudioEvent` tag union, opaque aggregate placeholders,
-  model barrel. (red → green)
+  `RandomSourceSnapshot`, `AudioEvent` tag union, opaque aggregate
+  placeholders, model barrel. (red → green)
 - [x] M2. The six port interfaces + `Flushable` capability + ports barrel, with
   implementability, barrel, and strict-mode tests. (red → green)
 - [x] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
   update `docs/developers-guide.md` port conventions; confirm
-  `docs/users-guide.md` needs no change. Add forward-reference to roadmap
-  1.3.1.
+  `docs/users-guide.md` needs no change. Add forward-reference to roadmap 1.3.1.
 - [x] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalize plan
   status and outcomes.
 
@@ -163,9 +155,9 @@ M0 evidence (2026-12-16):
 - The guard is AST-based (TypeScript compiler API), so `unknown` in a comment
   or string does not trigger it.
 - Import hygiene landed in the new guard rather than in
-  `scripts/import-boundaries.ts`: the new script needs a "type-only" concept and
-  a "stays inside `src/domain`" concept that the layer checker does not model,
-  and the plan permits either home provided `bun ff` runs it.
+  `scripts/import-boundaries.ts`: the new script needs a "type-only" concept
+  and a "stays inside `src/domain`" concept that the layer checker does not
+  model, and the plan permits either home provided `bun ff` runs it.
 - The marker budget starts at 0 and rises with M1's placeholders.
 
 M1 evidence (2026-12-16):
@@ -186,13 +178,14 @@ M1 evidence (2026-12-16):
 M2 evidence (2026-12-16):
 
 - Red: `bun test tests/domain-ports.contract.test.ts` failed to resolve the
-  barrel exports (`Module '"@domain/ports"' has no exported member
-  'AssetCatalogue'`, and the rest).
+  barrel exports
+  (`Module '"@domain/ports"' has no exported member 'AssetCatalogue'`, and the
+  rest).
 - Green: 14 contract tests pass; full suite is 163 tests across 22 files.
 - `bun check:types` is clean, so the strict-mode pins hold: both
-  `@ts-expect-error` directives in the "strict-mode pins" suite are live, meaning
-  `exactOptionalPropertyTypes` and `strictFunctionTypes` contravariance are
-  genuinely enforced.
+  `@ts-expect-error` directives in the "strict-mode pins" suite are live,
+  meaning `exactOptionalPropertyTypes` and `strictFunctionTypes` contravariance
+  are genuinely enforced.
 - Acceptance check: appending `import type { RNG } from "pure-rand"` to
   `src/domain/ports/clock.ts` made `bun run lint:domain-placeholders` exit 1
   with `imports third-party package "pure-rand"`; appending
@@ -205,9 +198,9 @@ M2 evidence (2026-12-16):
 
 M3 evidence (2026-12-16):
 
-- `docs/adr-002-...md` gained `## Resolved port-contract decisions` after the
-  existing sketch; the sketch itself is untouched, and the no-`Result`
-  divergence is called out as a divergence from it.
+- `docs/adrs/adr-0002-...md` gained `## Resolved port-contract decisions`
+  after the existing sketch; the sketch itself is untouched, and the
+  no-`Result` divergence is called out as a divergence from it.
 - `docs/developers-guide.md` §"Defining a port" now shows the segregated
   property-style `RunIndex` plus the intersection, with the
   `strictFunctionTypes` rationale, and the "A port must" list gained the
@@ -383,9 +376,9 @@ M4 evidence (2026-12-16):
 - CodeRabbit round 12 (4 findings: `require["bind"]`, class-field and accessor
   names, and an evaluated class base). Rather than patch a twelfth shape, the
   loader rule was replaced outright with the total form recorded below. All
-  four findings, plus the eleven rounds' worth of shapes, are now handled by one
-  predicate. Verified against 27 distinct routes in a single pass: 18 must be
-  rejected, 9 must be accepted, all correct.
+  four findings, plus the eleven rounds' worth of shapes, are now handled by
+  one predicate. Verified against 27 distinct routes in a single pass: 18 must
+  be rejected, 9 must be accepted, all correct.
 - Decision: runtime-loader detection is **total**, not shape-enumerated.
   Rationale: rounds 4 to 11 each surfaced another AST shape that carried a
   loader past the guard — parentheses, `as`, `satisfies`, `!`, element access,
@@ -483,26 +476,24 @@ M4 evidence (2026-12-16):
 - Observation: ADR-005 already fully specifies the `RandomSourceSnapshot`
   shape (`prngName`, `prngVariant`, `prngVersion`, `prngState: [a,b,c,d]`), and
   the HLD fixes the `AudioEvent` discriminant set. These are seam types this
-  task can define *completely* now, not placeholders.
-  Evidence: `docs/adr-005-...md` §"Save-identity fields for the PRNG";
-  HLD §"Browser implementation".
-  Impact: smaller placeholder surface than first assumed; lower churn into
-  1.3.1.
+  task can define *completely* now, not placeholders. Evidence:
+  `docs/adrs/adr-0005-...md` §"Save-identity fields for the PRNG"; HLD
+  §"Browser implementation". Impact: smaller placeholder surface than first
+  assumed; lower churn into 1.3.1.
 - Observation: the HLD/ADR-002 list a *seventh* outbound seam (an optimization /
-  report sink for self-play). Task 1.2.2 deliberately scopes to six.
-  Evidence: HLD §"Module layout" mentions optimization reports; ADR-002
-  §"Migration plan" item 3 lists "optimization reports".
-  Impact: recorded as **deferred, not forgotten** (see Decision Log) so a
-  later reader does not treat the boundary as incomplete.
+  report sink for self-play). Task 1.2.2 deliberately scopes to six. Evidence:
+  HLD §"Module layout" mentions optimization reports; ADR-002 §"Migration plan"
+  item 3 lists "optimization reports". Impact: recorded as **deferred, not
+  forgotten** (see Decision Log) so a later reader does not treat the boundary
+  as incomplete.
 
 - Observation: the marker-honesty guard flagged the `@placeholder` word inside
   its own documentation prose, because the marker scan is plain-text and not
-  comment-aware.
-  Evidence: M1 run of `bun run lint:domain-placeholders` reported
+  comment-aware. Evidence: M1 run of `bun run lint:domain-placeholders` reported
   `src/domain/model/placeholders.ts:10:9 malformed placeholder marker`.
   Impact: the prose was reworded rather than the guard loosened. The scan is a
-  plain-text prefix search, so prose must avoid the whole prefix, not merely the
-  colon form: even a bare occurrence is reported as malformed. Verified by
+  plain-text prefix search, so prose must avoid the whole prefix, not merely
+  the colon form: even a bare occurrence is reported as malformed. Verified by
   probing a comment that contains the bare prefix unchanged.
 
 - Observation: ADR numbers do not match the file names the plan cites. The
@@ -510,87 +501,81 @@ M4 evidence (2026-12-16):
   files are
   `adr-008-use-development-time-image-generation-with-asset-promotion.md` and
   `adr-009-use-semantic-audio-events-for-reactive-sound.md`. The port decisions
-  are unaffected; only the citations in this plan are stale.
-  Evidence: `ls docs/adr-*`.
-  Impact: M3 cites ADRs by their real file names.
+  are unaffected; only the citations in this plan are stale. Evidence:
+  `ls docs/adrs/adr-*` at the time; `main` has since moved the ADRs from
+  `docs/adr-*.md` to `docs/adrs/adr-*.md`. Impact: M3 cites ADRs by their real
+  file names.
 
 ## Decision log
 
 - Decision: Aggregates the ports reference are introduced as **opaque branded
-  placeholders**, not minimal-structural or permissive types.
-  Rationale: structural typing means any non-opaque placeholder becomes a
-  de-facto published contract that downstream code couples to, producing a
-  silent breakage cascade when 1.3.1 lands. An opaque dead-end makes premature
-  field access a compile error and turns every premature dependency into a
-  greppable `as` cast. (Panel consensus: Telefono, Pandalump, Wafflecat,
-  Doggylump.)
+  placeholders**, not minimal-structural or permissive types. Rationale:
+  structural typing means any non-opaque placeholder becomes a de-facto
+  published contract that downstream code couples to, producing a silent
+  breakage cascade when 1.3.1 lands. An opaque dead-end makes premature field
+  access a compile error and turns every premature dependency into a greppable
+  `as` cast. (Panel consensus: Telefono, Pandalump, Wafflecat, Doggylump.)
   Date/Author: 2026-06-14, planning agent.
 
 - Decision: Seam types the ports genuinely own (`RandomSourceSnapshot`,
   `AudioEvent` tag union, branded IDs, repository key tuples) are defined
-  **fully now**; only the 1.3.1 aggregates are placeholders.
-  Rationale: ADR-002/004/005/009 already paid the design cost for the seams;
-  defining them minimally would force re-opening ports as each adapter lands.
-  "ADR-complete seams, opaque aggregates" minimizes total churn across
-  1.2.2 → 1.3.1 → 1.3.3 → 1.4.x. (Wafflecat.)
-  Date/Author: 2026-06-14.
+  **fully now**; only the 1.3.1 aggregates are placeholders. Rationale:
+  ADR-002/004/005/009 already paid the design cost for the seams; defining them
+  minimally would force re-opening ports as each adapter lands. "ADR-complete
+  seams, opaque aggregates" minimizes total churn across 1.2.2 → 1.3.1 → 1.3.3
+  → 1.4.x. (Wafflecat.) Date/Author: 2026-06-14.
 
 - Decision: Branded primitives and all cross-cutting value types live in
-  `src/domain/model/`; ports import from model, never the reverse.
-  Rationale: 1.3.1 aggregates reference both the branded IDs and the RNG
-  snapshot; placing those in `ports/` would create a `ports → model → ports`
-  cycle. (Pandalump.)
+  `src/domain/model/`; ports import from model, never the reverse. Rationale:
+  1.3.1 aggregates reference both the branded IDs and the RNG snapshot; placing
+  those in `ports/` would create a `ports → model → ports` cycle. (Pandalump.)
   Date/Author: 2026-06-14.
 
 - Decision: `GameStateRepository` is segregated into `RunIndex`,
   `SnapshotStore`, and `EventLog`, composed via
-  `type GameStateRepository = RunIndex & SnapshotStore & EventLog`.
-  Rationale: the three concerns have different access patterns and evolution
-  rates (ADR-004). Interface segregation lets the event-log API evolve without
+  `type GameStateRepository = RunIndex & SnapshotStore & EventLog`. Rationale:
+  the three concerns have different access patterns and evolution rates
+  (ADR-004). Interface segregation lets the event-log API evolve without
   forcing a version bump on run-index consumers; one Dexie adapter can still
-  implement all three. (Telefono, Doggylump.)
-  Date/Author: 2026-06-14.
+  implement all three. (Telefono, Doggylump.) Date/Author: 2026-06-14.
 
 - Decision: `RandomSource` is a pure, immutable port whose methods return
   `[value, nextRandomSource]`; the serializable `RandomSourceSnapshot` value
-  (consumed by the pure tick) lives in `domain/model`. Seeding/rehydration is an
-  adapter concern (1.3.3). The RNG shape is *inspired by* `pure-rand` but binds
-  to the accepted sfc32 contract and imports nothing.
-  Rationale: byte-identical replay (ADR-005/007) requires snapshotting and
-  substreaming, which a mutating generator cannot provide. The HLD tick consumes
-  the snapshot *value*, so the value lives in the model; the port covers
-  stepping and forking. `pure-rand` must stay dev-only (fast-check). (Pandalump,
-  Wafflecat, Telefono.)
-  Date/Author: 2026-06-14.
+  (consumed by the pure tick) lives in `domain/model`. Seeding/rehydration is
+  an adapter concern (1.3.3). The RNG shape is *inspired by* `pure-rand` but
+  binds to the accepted sfc32 contract and imports nothing. Rationale:
+  byte-identical replay (ADR-005/007) requires snapshotting and substreaming,
+  which a mutating generator cannot provide. The HLD tick consumes the snapshot
+  *value*, so the value lives in the model; the port covers stepping and
+  forking. `pure-rand` must stay dev-only (fast-check). (Pandalump, Wafflecat,
+  Telefono.) Date/Author: 2026-06-14.
 
 - Decision: `RandomSource.fork` takes a branded `SubstreamLabel`, not a raw
   `string`; same label derives the same substream deterministically (ADR-005
-  §"Substream derivation").
-  Rationale: a raw `string` lets a typo silently select a valid-but-wrong
-  stream with no compile error. (Telefono.)
+  §"Substream derivation"). Rationale: a raw `string` lets a typo silently
+  select a valid-but-wrong stream with no compile error. (Telefono.)
   Date/Author: 2026-06-14.
 
 - Decision: `AudioEventSink.emit` and `TelemetrySink.record` return `void`
   (fire-and-forget); both carry the documented invariant **"a sink never
-  throws"**; an optional `Flushable` capability interface is provided for
-  PWA drain on `pagehide`/`visibilitychange`. Sinks are *defined* in
-  `domain/ports/` per the roadmap, but are drained by the application layer from
-  the arrays in `SimTickOutput`.
-  Rationale: a throw inside the tick's event-drain loop would corrupt the tick;
-  async sinks would leak backpressure into the domain; flush is a
-  backward-compatible capability. (Telefono.)
+  throws"**; an optional `Flushable` capability interface is provided for PWA
+  drain on `pagehide`/`visibilitychange`. Sinks are *defined* in
+  `domain/ports/` per the roadmap, but are drained by the application layer
+  from the arrays in `SimTickOutput`. Rationale: a throw inside the tick's
+  event-drain loop would corrupt the tick; async sinks would leak backpressure
+  into the domain; flush is a backward-compatible capability. (Telefono.)
   Date/Author: 2026-06-14.
 
-- Decision: `AssetCatalogue` exposes only `get(id): Promise<LoadedAsset |
-  undefined>`; the sync `has(id): boolean` is dropped.
-  Rationale: a sync membership check bakes a sync-readable index assumption into
-  the port; `get` already encodes absence via `undefined`. Re-add an async `has`
-  only when a real call site needs it (YAGNI). (Telefono.)
-  Date/Author: 2026-06-14.
+- Decision: `AssetCatalogue` exposes only
+  `get(id): Promise<LoadedAsset | undefined>`; the sync `has(id): boolean` is
+  dropped. Rationale: a sync membership check bakes a sync-readable index
+  assumption into the port; `get` already encodes absence via `undefined`.
+  Re-add an async `has` only when a real call site needs it (YAGNI).
+  (Telefono.) Date/Author: 2026-06-14.
 
-- Decision: Ports use **property-style** members (`readonly save: (run:
-  RunState) => Promise<void>`) uniformly, and the documented example in
-  `docs/developers-guide.md` is updated to match.
+- Decision: Ports use **property-style** members
+  (`readonly save: (run: RunState) => Promise<void>`) uniformly, and the
+  documented example in `docs/developers-guide.md` is updated to match.
   Rationale: property-typed function members are checked contravariantly in
   their parameters under `strictFunctionTypes`, catching unsound adapter
   overrides that method-style (bivariant) signatures would allow. (Telefono.)
@@ -599,52 +584,71 @@ M4 evidence (2026-12-16):
 - Decision: No `Result<T, E>` type at the port layer; `undefined` means
   *absence*, a rejected `Promise` means *I/O failure*. This is a deliberate
   divergence from the `Result<T>` sketch in ADR-002, and is noted in the port
-  doc comments.
-  Rationale: error *policy* belongs in the application layer; keeping ports
-  dependency-free is the point of the hexagon. (Pandalump, Telefono, Wafflecat.)
-  Date/Author: 2026-06-14.
+  doc comments. Rationale: error *policy* belongs in the application layer;
+  keeping ports dependency-free is the point of the hexagon. (Pandalump,
+  Telefono, Wafflecat.) Date/Author: 2026-06-14.
 
 - Decision: The seventh outbound seam (self-play optimization/report sink) is
-  **deferred**, not part of 1.2.2, and recorded as such.
-  Rationale: self-play telemetry arrives in phase 5; scoping to six matches the
-  roadmap. (Pandalump.)
-  Date/Author: 2026-06-14.
+  **deferred**, not part of 1.2.2, and recorded as such. Rationale: self-play
+  telemetry arrives in phase 5; scoping to six matches the roadmap.
+  (Pandalump.) Date/Author: 2026-06-14.
 
 - Decision: `RunSnapshot` carries `lastAppliedSequence`, making the replay
-  cursor durable rather than caller-owned.
-  Rationale: a snapshot without the cursor is not a consistent cut. After a
-  restart, a caller who has lost the in-memory sequence cannot tell which
-  events the snapshot already contains, and replaying from zero reapplies them.
-  The alternative — requiring every caller to persist its own cursor beside the
-  snapshot — pushes a correctness-critical invariant onto each caller. Raising
-  this from `minor` to a contract change is cheaper now, before any adapter or
-  stub exists, than after the Dexie schema (1.4.1) fixes the row shape.
-  Date/Author: 2026-12-16, implementation, in response to the CodeRabbit review.
+  cursor durable rather than caller-owned. Rationale: a snapshot without the
+  cursor is not a consistent cut. After a restart, a caller who has lost the
+  in-memory sequence cannot tell which events the snapshot already contains,
+  and replaying from zero reapplies them. The alternative — requiring every
+  caller to persist its own cursor beside the snapshot — pushes a
+  correctness-critical invariant onto each caller. Raising this from `minor` to
+  a contract change is cheaper now, before any adapter or stub exists, than
+  after the Dexie schema (1.4.1) fixes the row shape. Date/Author: 2026-12-16,
+  implementation, in response to the CodeRabbit review.
 
 - Decision: `Seed` is `Brand<number | string, "Seed">`, not a number.
   Rationale: ADR-005 §"Seeding strategy" explicitly accepts the user-facing
   seed as either a 32-bit unsigned integer or a short string. Typing it as a
   number would have forced a cast at the boundary or, worse, a string-seed
-  feature added later against a hostile type. Hashing with `xmur3` stays in
-  the adapter (1.3.3); the domain carries the user's input unchanged.
-  Date/Author: 2026-12-16, implementation, in response to the CodeRabbit
-  review.
+  feature added later against a hostile type. Hashing with `xmur3` stays in the
+  adapter (1.3.3); the domain carries the user's input unchanged. Date/Author:
+  2026-12-16, implementation, in response to the CodeRabbit review.
 
 - Decision: `docs/users-guide.md` needs no change for this slice.
   Rationale: it is entirely player-facing prose about the core loop, policies,
   and starting ritual; it names no port, adapter, or interface, and this change
-  alters no player-visible behaviour.
-  Date/Author: 2026-12-16, implementation.
+  alters no player-visible behaviour. Date/Author: 2026-12-16, implementation.
 
 - Decision: Cross-cutting UI requirements (i18n/translatable strings, card-model
   data, WCAG 2.2, Playwright + css-view validation) are **not applicable** to
   this types-only slice, which renders no DOM and carries no user-visible
   strings. The existing a11y suite (`bun test:a11y`, part of `bun ff`) must
-  still pass green to prove no regression.
-  Rationale: port interfaces are internal type contracts; translatable strings
-  and accessible markup live in React adapters, which this slice does not touch.
-  This scoping is surfaced in the PR for the approver to confirm.
-  Date/Author: 2026-06-14.
+  still pass green to prove no regression. Rationale: port interfaces are
+  internal type contracts; translatable strings and accessible markup live in
+  React adapters, which this slice does not touch. This scoping is surfaced in
+  the PR for the approver to confirm. Date/Author: 2026-06-14.
+
+## Rebase onto main (2026-12-17)
+
+`main` advanced 321 commits while this branch was in review. The rebase
+required no change to the port design, but it did require adapting to `main`'s
+new tooling, all of which now passes:
+
+- ADRs moved from `docs/adr-*.md` to `docs/adrs/adr-*.md`; the plan's citations
+  were updated and the M3 edit followed the rename.
+- Oxlint (Unicorn, Deslop) was added. Its `no-unnecessary-condition` rule
+  flagged two guards that are correct at runtime — a parsed node's `parent` is
+  absent on the `SourceFile` root, and `import X = Y` carries no
+  `reference.expression` — so both carry a narrowly scoped, justified
+  suppression. Deslop's `require-safety-comment-for-type-assertion` required
+  `SAFETY:` justifications on the test casts, and the brand constructors now
+  document their phantom-type invariant. Double assertions used for comparison
+  were replaced with a checked generic widening.
+- TypeDoc's zero-tolerance `docs-check` gate required documentation on every
+  port and model member, which had been implicit in prose.
+- `make spelling` and `mdtablefix` required `Artefacts` and `handwritten`.
+- The CLI no longer re-exports rule helpers; the tests import the real modules.
+
+Post-rebase `bun ff` exits 0: 378 tests, a11y, e2e, docs, spelling, oxlint,
+semantic lint.
 
 ## Outcomes & retrospective
 
@@ -675,13 +679,13 @@ Against the four observable outcomes in "Purpose / big picture":
 - **The placeholder guard grew a second job.** It began as a marker/type check
   and became the enforcement point for the domain's import allow-list. Its
   runtime-loader rule was rewritten three times; see the Decision Log entry on
-  total detection. A future improvement is to replace the hand-written AST rule
+  total detection. A future improvement is to replace the handwritten AST rule
   with a resolved-module check, once a build step can resolve specifiers.
 - **The replay cursor was a real contract gap, not a nit.** CodeRabbit's
   "major" finding on round 3 was correct: a snapshot without
-  `lastAppliedSequence` is not a consistent cut, and every caller would have had
-  to persist its own cursor. Adding the field now, before any adapter or Dexie
-  schema exists, avoided a migration later.
+  `lastAppliedSequence` is not a consistent cut, and every caller would have
+  had to persist its own cursor. Adding the field now, before any adapter or
+  Dexie schema exists, avoided a migration later.
 - **`Seed` had to widen.** ADR-005 accepts a string seed; a `number`-only brand
   would have forced a cast or a hostile type at the boundary.
 
@@ -711,10 +715,10 @@ Read these before starting:
 - **Roadmap.** `docs/roadmap.md` item 1.2.2 (requires 1.2.1; success: "all six
   port types compile; no port file imports from an adapter module").
 - **Architecture.**
-  `docs/adr-002-adopt-hexagonal-architecture-for-domain-boundaries.md`
-  §"Decision outcome" (the `GamePorts` sketch and the source-tree decision);
-  HLD `docs/vibe-coder-high-level-design.md` §"Module layout" (the
-  `domain/ports/` file list) and §"Domain model".
+  `docs/adrs/adr-0002-adopt-hexagonal-architecture-for-domain-boundaries.md`
+  §"Decision outcome" (the `GamePorts` sketch and the source-tree decision); HLD
+  `docs/vibe-coder-high-level-design.md` §"Module layout" (the `domain/ports/`
+  file list) and §"Domain model".
 - **Per-port source ADRs.** ADR-004 (persistence — `GameStateRepository`),
   ADR-005 (deterministic simulation/PRNG — `RandomSource` and the
   `RandomSourceSnapshot` shape; read §"Save-identity fields for the PRNG" and
@@ -722,9 +726,10 @@ Read these before starting:
   `AudioEvent` union in HLD §"Browser implementation"), ADR-008 (assets —
   `AssetCatalogue`), ADR-006/ADR-007 (self-play and runtime authority —
   `TelemetrySink`), ADR-010 (fixed-tick outside React — `Clock`).
-- **Developer conventions.** `docs/developers-guide.md` §"Domain layer contents",
-  §"Ports and adapters — conventions" (the port/adapter/stub pattern and the
-  current `GameStateRepository` example to be updated), and §"Test conventions".
+- **Developer conventions.** `docs/developers-guide.md` §"Domain layer
+  contents", §"Ports and adapters — conventions" (the port/adapter/stub pattern
+  and the current `GameStateRepository` example to be updated), and §"Test
+  conventions".
 
 Current state (after 1.2.1):
 
@@ -732,12 +737,12 @@ Current state (after 1.2.1):
   (inbound shell). `src/domain/ports/index.ts` and `src/domain/model/index.ts`
   exist as JSDoc-only barrels (no exports yet).
 - Boundary enforcement: `scripts/import-boundaries.ts` (core logic),
-  `scripts/import-boundary-paths.ts`, `scripts/lint-import-boundaries.ts` (CLI),
-  run via `bun run lint:imports`; plus Biome `noRestrictedImports` overrides in
-  `biome.jsonc`. Path aliases (`@domain`, `@application`, `@adapters`) derive
-  from `tools/path-aliases.ts` (the single source of truth, which also
-  demonstrates the branded-type convention `T & { readonly __brand: "Name" }`
-  with a small branding constructor).
+  `scripts/import-boundary-paths.ts`, `scripts/lint-import-boundaries.ts`
+  (CLI), run via `bun run lint:imports`; plus Biome `noRestrictedImports`
+  overrides in `biome.jsonc`. Path aliases (`@domain`, `@application`,
+  `@adapters`) derive from `tools/path-aliases.ts` (the single source of truth,
+  which also demonstrates the branded-type convention
+  `T & { readonly __brand: "Name" }` with a small branding constructor).
 - TypeScript (`tsconfig.json`): `strict`, `exactOptionalPropertyTypes`,
   `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `isolatedModules`,
   `noPropertyAccessFromIndexSignature`. `check:types` runs
@@ -764,15 +769,15 @@ Definitions:
 
 ## Interfaces and dependencies
 
-Prescriptive target state at the end of M2. New files under `src/domain/`.
-All members are property-style and `readonly`; all imports/exports are
-type-only (`import type` / `export type`).
+Prescriptive target state at the end of M2. New files under `src/domain/`. All
+members are property-style and `readonly`; all imports/exports are type-only
+(`import type` / `export type`).
 
 ### `src/domain/model/` (seam values, branded primitives, placeholders)
 
-`src/domain/model/branded.ts` — the shared brand helper, branded primitives, and
-their constructors (constructors are the only runtime values introduced by this
-plan, and they live in the model, not in ports):
+`src/domain/model/branded.ts` — the shared brand helper, branded primitives,
+and their constructors (constructors are the only runtime values introduced by
+this plan, and they live in the model, not in ports):
 
 ```typescript
 export type Brand<T, B extends string> = T & { readonly __brand: B };
@@ -951,8 +956,8 @@ export interface AssetCatalogue {
 }
 ```
 
-`src/domain/ports/game-state-repository.ts` — segregated, ADR-004-shaped, domain
-concepts only:
+`src/domain/ports/game-state-repository.ts` — segregated, ADR-004-shaped,
+domain concepts only:
 
 ```typescript
 import type { IsoTimestamp, RunId, TickIndex } from "@domain/model/branded";
@@ -1031,10 +1036,10 @@ never the reverse.)
 `scripts/check-fluent-vars.ts`): scans `src/domain/model/**` and
 `src/domain/ports/**` and fails (exit 1) if any of these hold:
 
-1. A `@placeholder:` marker is malformed (must match `@placeholder:<dotted
-   task id>`), or the total marker count differs from a checked-in budget
-   constant (forcing a conscious update whenever placeholders are added or
-   removed).
+1. A `@placeholder:` marker is malformed (must match
+   `@placeholder:<dotted task id>`), or the total marker count differs from a
+   checked-in budget constant (forcing a conscious update whenever placeholders
+   are added or removed).
 2. A file declares a type using `any`, `unknown`, or a bare
    `Record<string, unknown>` (the opaque-brand string literals are allowed).
 3. (Import hygiene) any non-type import, or any import whose specifier is not
@@ -1049,8 +1054,8 @@ Wire it into `package.json` as `lint:domain-placeholders` and add it to the
 
 ## Plan of work
 
-Stage A is understanding (done in this draft). Stages B–D are executed
-**after approval**, milestone by milestone, each ending with validation.
+Stage A is understanding (done in this draft). Stages B–D are executed **after
+approval**, milestone by milestone, each ending with validation.
 
 ### M0 — Tooling guardrails (red → green)
 
@@ -1093,17 +1098,17 @@ Stage A is understanding (done in this draft). Stages B–D are executed
      behaviour for an optional member (so a future flag change is caught).
    Run; expect red.
 2. Add the seven port files and extend `ports/index.ts`. Run the test (green).
-3. Gate: full `make check-fmt`/`typecheck`/`lint`/`test`, `bun run lint:imports`,
-   `bun run lint:domain-placeholders`.
+3. Gate: full `make check-fmt`/`typecheck`/`lint`/`test`,
+   `bun run lint:imports`, `bun run lint:domain-placeholders`.
 
 ### M3 — Documentation
 
-1. Amend `docs/adr-002-...md` with a short "Resolved port-contract decisions"
-   subsection capturing: opaque-placeholder strategy, repository segregation,
-   `RandomSource` purity + snapshot ownership, sink "never throws" invariant +
-   `Flushable`, dropped `AssetCatalogue.has`, property-style members, the
-   no-`Result` divergence from the ADR's own sketch, and the deferred seventh
-   port.
+1. Amend `docs/adrs/adr-0002-...md` with a short "Resolved port-contract
+   decisions" subsection capturing: opaque-placeholder strategy, repository
+   segregation, `RandomSource` purity + snapshot ownership, sink "never throws"
+   invariant + `Flushable`, dropped `AssetCatalogue.has`, property-style
+   members, the no-`Result` divergence from the ADR's own sketch, and the
+   deferred seventh port.
 2. Update `docs/developers-guide.md` §"Ports and adapters — conventions":
    replace the method-style `GameStateRepository` example with the segregated,
    property-style version; add a short "Placeholder types and the 1.3.x seam"
@@ -1144,8 +1149,8 @@ bun ff 2>&1 | tee "/tmp/ff-vibe-coder-$(git branch --show-current).out"
 
 `pipefail` matters: without it the pipeline reports `tee`'s status, so a failed
 gate would still look like a successful gated commit. Add `set -e` around a
-sequence of gates so a failure stops the block instead of letting later commands
-mask it.
+sequence of gates so a failure stops the block instead of letting later
+commands mask it.
 
 Per-milestone gate (sequential — do not run gates in parallel; the build cache
 rewards sequential runs):
@@ -1171,14 +1176,15 @@ Acceptance is behaviour a reviewer can reproduce:
 
 - **Compiles.** `make typecheck` passes with all six ports, the repository
   sub-interfaces, `Flushable`, and the model seam types present.
-- **Boundary clean.** `bun run lint:imports` exits 0; `bun run
-  lint:domain-placeholders` exits 0; deliberately adding `import { x } from
-  "pure-rand"` to a port file makes one of them exit 1 (demonstrable check).
+- **Boundary clean.** `bun run lint:imports` exits 0;
+  `bun run lint:domain-placeholders` exits 0; deliberately adding
+  `import { x } from "pure-rand"` to a port file makes one of them exit 1
+  (demonstrable check).
 - **Implementable.** `tests/domain-ports.contract.test.ts` passes: the in-line
   fakes satisfy every port; the repository sequence type-checks.
-- **Honest placeholders.** Temporarily changing a placeholder to `type RunState
-  = unknown` makes `bun run lint:domain-placeholders` exit 1; reading
-  `run.tick` off a `RunState` placeholder is a compile error.
+- **Honest placeholders.** Temporarily changing a placeholder to
+  `type RunState = unknown` makes `bun run lint:domain-placeholders` exit 1;
+  reading `run.tick` off a `RunState` placeholder is a compile error.
 - **Full gate.** `bun ff` completes with no errors, failures, or violations,
   including `bun test:a11y` and `bun test:e2e`.
 
@@ -1206,7 +1212,7 @@ new files and revert the barrel/`package.json`/budget edits; nothing is
 destructive and no data migration is involved. Commit per milestone so any
 milestone can be reverted independently via `git revert`.
 
-## Artifacts and notes
+## Artefacts and notes
 
 - The community-of-experts (Logisphere) design review that shaped this plan
   produced a ⚠️ "Proceed with conditions" verdict; every condition is reflected
@@ -1219,15 +1225,15 @@ milestone can be reverted independently via `git revert`.
 
 ## Revision note
 
-Initial draft (2026-06-14): authored from the roadmap, HLD, ADR-002/004/005/006/
-007/008/009/010, and the existing 1.2.1 tooling, then revised after a focused
-four-lens Logisphere design review. The main changes from the first sketch:
-aggregates became opaque branded placeholders (not minimal-structural);
-`GameStateRepository` was segregated into `RunIndex`/`SnapshotStore`/`EventLog`;
-`RandomSource` was reframed as a pure immutable port with the snapshot value
-owned by the model; a placeholder-honesty guard and an import-hygiene rule were
-added; sync `AssetCatalogue.has` was dropped; sink "never throws" and an
-optional `Flushable` were added; members became property-style; and the
-no-`Result` divergence and deferred seventh port were documented. No
-implementation has begun — this plan awaits approval per the execplans approval
-gate.
+Initial draft (2026-06-14): authored from the roadmap, HLD,
+ADR-002/004/005/006/ 007/008/009/010, and the existing 1.2.1 tooling, then
+revised after a focused four-lens Logisphere design review. The main changes
+from the first sketch: aggregates became opaque branded placeholders (not
+minimal-structural); `GameStateRepository` was segregated into
+`RunIndex`/`SnapshotStore`/`EventLog`; `RandomSource` was reframed as a pure
+immutable port with the snapshot value owned by the model; a
+placeholder-honesty guard and an import-hygiene rule were added; sync
+`AssetCatalogue.has` was dropped; sink "never throws" and an optional
+`Flushable` were added; members became property-style; and the no-`Result`
+divergence and deferred seventh port were documented. No implementation has
+begun — this plan awaits approval per the execplans approval gate.

@@ -8,7 +8,7 @@
 import { describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { getDomainSourceFiles, main } from "../scripts/check-domain-placeholders";
 
@@ -46,18 +46,18 @@ describe("main", () => {
 
 describe("getDomainSourceFiles", () => {
   it("discovers hidden files and hidden directories", () => {
-    const root = mkdtempSync(join(tmpdir(), "domain-guard-dot-"));
+    const root = mkdtempSync(path.join(tmpdir(), "domain-guard-dot-"));
     try {
-      mkdirSync(join(root, "src/domain/model/.internal"), { recursive: true });
-      writeFileSync(join(root, "src/domain/model/.hidden.ts"), "export type X = string;\n");
+      mkdirSync(path.join(root, "src/domain/model/.internal"), { recursive: true });
+      writeFileSync(path.join(root, "src/domain/model/.hidden.ts"), "export type X = string;\n");
       writeFileSync(
-        join(root, "src/domain/model/.internal/nested.ts"),
+        path.join(root, "src/domain/model/.internal/nested.ts"),
         "export type X = string;\n",
       );
 
       const discovered = getDomainSourceFiles(root)
         .map((file) => file.path)
-        .sort();
+        .toSorted();
 
       expect(discovered).toEqual([
         "src/domain/model/.hidden.ts",
@@ -69,18 +69,18 @@ describe("getDomainSourceFiles", () => {
   });
 
   it("discovers every TypeScript source extension, not only .ts", () => {
-    const root = mkdtempSync(join(tmpdir(), "domain-guard-"));
+    const root = mkdtempSync(path.join(tmpdir(), "domain-guard-"));
     try {
       for (const name of ["a.ts", "b.tsx", "c.mts", "d.cts"]) {
-        mkdirSync(join(root, "src/domain/model"), { recursive: true });
-        writeFileSync(join(root, "src/domain/model", name), "export type X = string;\n");
+        mkdirSync(path.join(root, "src/domain/model"), { recursive: true });
+        writeFileSync(path.join(root, "src/domain/model", name), "export type X = string;\n");
       }
-      mkdirSync(join(root, "src/app"), { recursive: true });
-      writeFileSync(join(root, "src/app/outside.ts"), "export type X = string;\n");
+      mkdirSync(path.join(root, "src/app"), { recursive: true });
+      writeFileSync(path.join(root, "src/app/outside.ts"), "export type X = string;\n");
 
       const discovered = getDomainSourceFiles(root)
         .map((file) => file.path)
-        .sort();
+        .toSorted();
 
       expect(discovered).toEqual([
         "src/domain/model/a.ts",

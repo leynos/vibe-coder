@@ -68,11 +68,15 @@ export type EventLogKey = readonly [runId: RunId, tick: TickIndex, sequence: num
  * `lastAppliedSequence + 1` after a snapshot.
  */
 export type RunSnapshot = {
+  /** The run this snapshot belongs to. */
   readonly runId: RunId;
+  /** Simulation tick the snapshot was taken at. */
   readonly tick: TickIndex;
+  /** Wall-clock instant the snapshot was written. */
   readonly createdAt: IsoTimestamp;
   /** Highest event sequence already folded into `state`. */
   readonly lastAppliedSequence: number;
+  /** The opaque aggregate state at this tick. */
   readonly state: RunState;
 };
 
@@ -83,9 +87,13 @@ export type RunSnapshot = {
  * applied yet", so the first event is `1`.
  */
 export type EventLogEntry = {
+  /** The run this event belongs to. */
   readonly runId: RunId;
+  /** Tick during which the event occurred. */
   readonly tick: TickIndex;
+  /** Run-unique, monotonic ordering key. */
   readonly sequence: number;
+  /** The opaque domain event. */
   readonly event: DomainEvent;
 };
 

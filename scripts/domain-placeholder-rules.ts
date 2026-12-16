@@ -102,10 +102,10 @@ export function findDomainPlaceholderViolations(
       ...findMarkerViolations(file, source, (count) => {
         markerCount += count;
       }),
+      ...findForbiddenTypeViolations(file, source),
+      // Import hygiene is a separate rule group; see ./domain-import-hygiene.
+      ...findImportHygieneViolations(file, source),
     );
-    violations.push(...findForbiddenTypeViolations(file, source));
-    // Import hygiene is a separate rule group; see ./domain-import-hygiene.
-    violations.push(...findImportHygieneViolations(file, source));
   }
 
   if (markerCount !== budget) {
@@ -169,14 +169,14 @@ function findMarkerViolations(
   const validRanges: Array<readonly [number, number]> = [];
 
   for (const match of file.sourceText.matchAll(VALID_MARKER)) {
-    const start = match.index ?? 0;
+    const start = match.index;
     validRanges.push([start, start + match[0].length]);
   }
 
   recordCount(validRanges.length);
 
   let cursor = 0;
-  while (true) {
+  for (;;) {
     const index = file.sourceText.indexOf(MARKER_PREFIX, cursor);
     if (index === -1) {
       break;

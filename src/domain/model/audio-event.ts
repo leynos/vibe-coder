@@ -36,4 +36,7 @@ export type AudioEventTag =
  * The discriminant set is fixed by the HLD §"Browser implementation"; only the
  * payloads are deferred to the audio adapter.
  */
-export type AudioEvent = { readonly tag: AudioEventTag };
+export type AudioEvent = {
+  /** The semantic tag telling the audio adapter what happened. */
+  readonly tag: AudioEventTag;
+};
