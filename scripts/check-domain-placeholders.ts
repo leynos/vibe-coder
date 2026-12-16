@@ -75,8 +75,10 @@ export interface CheckDomainPlaceholdersDependencies {
  * ```
  */
 export function getDomainSourceFiles(projectRoot: string): SourceFileInput[] {
+  // `dot: true` is essential: a hidden file under a guarded root must not be
+  // the one place a permissive type can hide.
   const glob = new Bun.Glob(GUARDED_GLOB);
-  return Array.from(glob.scanSync({ cwd: projectRoot })).map((path) => ({
+  return Array.from(glob.scanSync({ cwd: projectRoot, dot: true })).map((path) => ({
     path,
     sourceText: readFileSync(resolve(projectRoot, path), "utf8"),
   }));

@@ -45,6 +45,29 @@ describe("main", () => {
 });
 
 describe("getDomainSourceFiles", () => {
+  it("discovers hidden files and hidden directories", () => {
+    const root = mkdtempSync(join(tmpdir(), "domain-guard-dot-"));
+    try {
+      mkdirSync(join(root, "src/domain/model/.internal"), { recursive: true });
+      writeFileSync(join(root, "src/domain/model/.hidden.ts"), "export type X = string;\n");
+      writeFileSync(
+        join(root, "src/domain/model/.internal/nested.ts"),
+        "export type X = string;\n",
+      );
+
+      const discovered = getDomainSourceFiles(root)
+        .map((file) => file.path)
+        .sort();
+
+      expect(discovered).toEqual([
+        "src/domain/model/.hidden.ts",
+        "src/domain/model/.internal/nested.ts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("discovers every TypeScript source extension, not only .ts", () => {
     const root = mkdtempSync(join(tmpdir(), "domain-guard-"));
     try {

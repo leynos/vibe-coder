@@ -202,6 +202,30 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     });
   }
 
+  const destructuringCases = [
+    [
+      "a plain require destructuring key",
+      'const { require: load } = import.meta;\nexport const d = load("dexie");',
+    ],
+    [
+      "a quoted require destructuring key",
+      'const { "require": load } = import.meta;\nexport const d = load("dexie");',
+    ],
+    [
+      "a computed require destructuring key",
+      'const { ["require"]: load } = import.meta;\nexport const d = load("dexie");',
+    ],
+  ] as const;
+
+  for (const [description, sourceText] of destructuringCases) {
+    it(`rejects ${description}`, () => {
+      const messages = messagesFor(sourceText, 0);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('runtime loader "require"');
+    });
+  }
+
   const nonAcquisitionCases = [
     ["a type member named require", "export type Requirement = { readonly require: boolean };"],
     ["an ordinary value read named require", "export const r = rules.require;"],

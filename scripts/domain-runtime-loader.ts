@@ -47,11 +47,34 @@ const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "g
  * ```
  */
 export function isLoaderValueReference(node: ts.Node): boolean {
+  // Destructuring a loader receiver (`{ "require": load } = import.meta`)
+  // extracts the loader under a key the per-identifier check cannot see.
+  if (ts.isObjectBindingPattern(node) && isLoaderReceiverObject(node.parent)) {
+    return true;
+  }
+
   if (!isLoaderName(node)) {
     return false;
   }
 
   return !(isDeclarationName(node) || isTypePosition(node));
+}
+
+/**
+ * Return true when a binding element destructures a loader receiver.
+ *
+ * @example
+ * ```ts
+ * // const { require: load } = import.meta   -> true
+ * // const { require: load } = config        -> false
+ * ```
+ */
+function isLoaderReceiverObject(node: ts.Node | undefined): boolean {
+  if (node === undefined || !ts.isVariableDeclaration(node) || node.initializer === undefined) {
+    return false;
+  }
+
+  return LOADER_RECEIVER_NAMES.has(expressionText(node.initializer));
 }
 
 /**
@@ -122,6 +145,12 @@ function isDeclarationName(node: ts.Node): boolean {
   }
   if (ts.isEnumMember(parent)) {
     return parent.name === node;
+  }
+
+  // A destructuring key is part of the pattern, which is classified as a whole,
+  // so it must not also be reported on its own.
+  if (ts.isBindingElement(parent)) {
+    return true;
   }
 
   // The `require` of `module.require` is the name half of an access that is

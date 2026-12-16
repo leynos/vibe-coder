@@ -58,9 +58,13 @@ export function findImportHygieneViolations(
     }
   };
 
-  const recordDirect = (node: ts.Node, message: string): void => {
-    const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+  const recordAt = (position: number, message: string): void => {
+    const { line, character } = source.getLineAndCharacterOfPosition(position);
     violations.push({ path: file.path, line: line + 1, column: character + 1, message });
+  };
+
+  const recordDirect = (node: ts.Node, message: string): void => {
+    recordAt(node.getStart(source), message);
   };
 
   const visit = (node: ts.Node): void => {
@@ -118,15 +122,15 @@ export function findImportHygieneViolations(
   // Triple-slash directives are stored outside the statement tree, so the
   // traversal above never sees them.
   for (const directive of source.typeReferenceDirectives) {
-    recordDirect(
-      { ...source, getStart: () => directive.pos } as unknown as ts.Node,
+    recordAt(
+      directive.pos,
       `uses a triple-slash types directive for "${directive.fileName}"; guarded domain files must not add external type dependencies`,
     );
   }
 
   for (const directive of source.referencedFiles) {
-    recordDirect(
-      { ...source, getStart: () => directive.pos } as unknown as ts.Node,
+    recordAt(
+      directive.pos,
       `uses a triple-slash path directive for "${directive.fileName}"; guarded domain files must not reach outside src/domain`,
     );
   }

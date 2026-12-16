@@ -341,6 +341,19 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 13 (5 findings, all fixed):
+  1. The scan omitted hidden files and directories, so `.hidden.ts` with
+     `unknown` was skipped entirely. The glob now sets `dot: true`, with a
+     discovery test for a hidden file and a hidden directory.
+  2. Two directive branches used `as unknown as ts.Node` to fabricate a node for
+     its position. A `recordAt(position)` helper replaced both casts.
+  3. Destructuring a loader receiver (`{ "require": load } = import.meta`)
+     bypassed the guard; the binding pattern is now classified as a whole, while
+     destructuring a local object stays accepted.
+  4. The plan's gate block ran with `pipefail` but not `errexit`, so a failed
+     check could be followed by successful ones. `set -e` was added.
+  5. Missing regression fixtures for bare imports, `export *`, and value
+     `import =`: the guard already rejects them, so the fixtures now pin it.
 - CodeRabbit round 12 (4 findings: `require["bind"]`, class-field and accessor
   names, and an evaluated class base). Rather than patch a twelfth shape, the
   loader rule was replaced outright with the total form recorded below. All
@@ -1056,12 +1069,15 @@ bun ff 2>&1 | tee "/tmp/ff-vibe-coder-$(git branch --show-current).out"
 ```
 
 `pipefail` matters: without it the pipeline reports `tee`'s status, so a failed
-gate would still look like a successful gated commit.
+gate would still look like a successful gated commit. Add `set -e` around a
+sequence of gates so a failure stops the block instead of letting later commands
+mask it.
 
 Per-milestone gate (sequential — do not run gates in parallel; the build cache
 rewards sequential runs):
 
 ```sh
+set -e
 set -o pipefail
 make check-fmt 2>&1 | tee "/tmp/fmt-vibe-coder-$(git branch --show-current).out"
 make typecheck 2>&1 | tee "/tmp/types-vibe-coder-$(git branch --show-current).out"
