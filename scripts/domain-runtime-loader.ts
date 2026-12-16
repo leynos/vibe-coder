@@ -29,17 +29,11 @@
 
 import ts from "typescript";
 
+import { isDeclarationName, isTypePosition } from "./domain-declaration-position";
+import { expressionText, wrapUnwrap } from "./typescript-expression";
+
 /** Receivers that own a module-loading `require`. */
 const LOADER_RECEIVERS = new Set(["import.meta", "module", "globalThis", "global"]);
-
-/** Wrappers TypeScript erases, so classification sees the real expression. */
-const ERASED_WRAPPERS = [
-  ts.isParenthesizedExpression,
-  ts.isNonNullExpression,
-  ts.isAsExpression,
-  ts.isSatisfiesExpression,
-  ts.isTypeAssertionExpression,
-] as const;
 
 /**
  * Return true when a node references a module loader in a value position.
@@ -196,6 +190,16 @@ function isNestedInMetaAccess(node: ts.Node): boolean {
  * // import.meta in `(import.meta as M).require`   -> true
  * ```
  */
+function isWrapperNode(node: ts.Node): boolean {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  );
+}
+
 function isNestedInWrappedMetaAccess(node: ts.Node): boolean {
   let current: ts.Node = node;
 
@@ -212,39 +216,6 @@ function isAccessExpression(
   node: ts.Node,
 ): node is ts.PropertyAccessExpression | ts.ElementAccessExpression {
   return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
-}
-
-/**
- * Return true when an expression is one of the wrappers `wrapUnwrap` removes.
- *
- * @example
- * ```ts
- * // (import.meta as M)  -> true
- * // import.meta         -> false
- * ```
- */
-function isErasedWrapper(expression: ts.Expression): boolean {
-  return ERASED_WRAPPERS.some((isWrapper) => isWrapper(expression));
-}
-
-/**
- * Return true when a node is an erased wrapper, inferred from its expression
- * shape rather than asserted.
- *
- * @example
- * ```ts
- * // (import.meta)       -> true
- * // import.meta         -> false
- * ```
- */
-function isWrapperNode(node: ts.Node): boolean {
-  return (
-    ts.isParenthesizedExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isTypeAssertionExpression(node)
-  );
 }
 
 /**
@@ -272,25 +243,6 @@ function isMetaExpression(expression: ts.Expression | undefined): boolean {
  */
 function isLoaderReceiverExpression(expression: ts.Expression | undefined): boolean {
   return expression !== undefined && LOADER_RECEIVERS.has(expressionText(expression));
-}
-
-/**
- * Strip the wrappers TypeScript erases, so checks see the real expression.
- *
- * @example
- * ```ts
- * // (import.meta)        -> import.meta
- * // (import.meta as M)   -> import.meta
- * ```
- */
-function wrapUnwrap(expression: ts.Expression): ts.Expression {
-  for (const isWrapper of ERASED_WRAPPERS) {
-    if (isWrapper(expression)) {
-      return wrapUnwrap(expression.expression);
-    }
-  }
-
-  return expression;
 }
 
 /**
@@ -335,110 +287,6 @@ function elementKeyText(node: ts.ElementAccessExpression): string {
 }
 
 /**
- * Return true when a node is a name being declared, not a reference.
- *
- * The checks are a small table of declaration kinds whose `name` is not a
- * reference, plus two access rules whose inner name belongs to the enclosing
- * node.
- *
- * @example
- * ```ts
- * // { require: 1 }                       -> true
- * // class R { require = true }           -> true
- * // interface R { get require(): bool }  -> true
- * // const load = require                 -> false
- * ```
- */
-function isDeclarationName(node: ts.Node): boolean {
-  const parent = node.parent;
-
-  if (isNamedDeclaration(node, parent)) {
-    return true;
-  }
-  if (ts.isBindingElement(parent)) {
-    // A default initializer (`{ load = require }`) is a value, not a name.
-    return parent.initializer !== node;
-  }
-  if (ts.isPropertyAccessExpression(parent)) {
-    return parent.name === node;
-  }
-  if (ts.isElementAccessExpression(parent)) {
-    return parent.argumentExpression === node;
-  }
-
-  return false;
-}
-
-/**
- * Declaration kinds that carry a name, paired with whether `node` is their
- * name. Each entry narrows through TypeScript's own guards, so the table keeps
- * its types without a cast.
- *
- * @example
- * ```ts
- * isNamedKind(propertyAssignment); // true
- * ```
- */
-const NAMED_DECLARATIONS = [
-  (node: ts.Node, name: ts.Node): boolean => ts.isPropertyAssignment(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean => ts.isPropertySignature(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean => ts.isPropertyDeclaration(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean => ts.isMethodDeclaration(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean => ts.isMethodSignature(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean =>
-    ts.isGetAccessorDeclaration(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean =>
-    ts.isSetAccessorDeclaration(node) && node.name === name,
-  (node: ts.Node, name: ts.Node): boolean => ts.isEnumMember(node) && node.name === name,
-] as const;
-
-/**
- * Return true when `node` is the `name` of a declaration-shaped parent.
- *
- * @example
- * ```ts
- * // { require: 1 }   -> true  (the key)
- * // const l = require -> false
- * ```
- */
-function isNamedDeclaration(node: ts.Node, parent: ts.Node): boolean {
-  return NAMED_DECLARATIONS.some((matches) => matches(parent, node));
-}
-
-/**
- * Return true when a node sits in a type position, where it is erased.
- *
- * `typeof require` names a type. A class *base* expression is a value even
- * though TypeScript models the base as `ExpressionWithTypeArguments`, so only
- * the type arguments are exempt.
- *
- * @example
- * ```ts
- * // type R = typeof require     -> true
- * // const load = require        -> false
- * ```
- */
-function isTypePosition(node: ts.Node): boolean {
-  // TypeScript types `parent` as always present, but it is absent on the root.
-  let current: ts.Node | undefined = node.parent;
-
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- the root node has no parent
-  while (current !== undefined) {
-    if (ts.isExpressionWithTypeArguments(current)) {
-      return ts.isTypeNode(current.expression) || ts.isTypeQueryNode(current.expression);
-    }
-
-    if (ts.isTypeQueryNode(current) || ts.isTypeNode(current)) {
-      return true;
-    }
-
-    current = current.parent;
-  }
-
-  return false;
-}
-
-/**
  * Return true when `receiver.<name>` names a module loader.
  *
  * The receiver matters: `rules.require(value)` is an ordinary method call.
@@ -452,47 +300,4 @@ function isTypePosition(node: ts.Node): boolean {
  */
 function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boolean {
   return name === "require" && LOADER_RECEIVERS.has(expressionText(receiver));
-}
-
-/**
- * Return the dotted name of a simple property-access chain, or the empty string.
- *
- * @example
- * ```ts
- * // import.meta          -> "import.meta"
- * // (import.meta as M)   -> "import.meta"
- * // getRules()           -> ""
- * ```
- */
-function expressionText(expression: ts.Expression): string {
-  const target = wrapUnwrap(expression);
-  return dottedName(target);
-}
-
-/**
- * Return the dotted name of an unwrapped expression, or the empty string.
- *
- * @example
- * ```ts
- * // module            -> "module"
- * // import.meta       -> "import.meta"
- * // getRules()        -> ""
- * ```
- */
-function dottedName(expression: ts.Expression): string {
-  if (ts.isIdentifier(expression)) {
-    return expression.text;
-  }
-
-  if (ts.isMetaProperty(expression)) {
-    const keyword = expression.keywordToken === ts.SyntaxKind.ImportKeyword ? "import" : "new";
-    return `${keyword}.${expression.name.text}`;
-  }
-
-  if (ts.isPropertyAccessExpression(expression)) {
-    const owner = dottedName(expression.expression);
-    return owner === "" ? "" : `${owner}.${expression.name.text}`;
-  }
-
-  return "";
 }
