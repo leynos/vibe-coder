@@ -260,6 +260,18 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     });
   }
 
+  const nonAcquisitionCases = [
+    ["a type member named require", "export type Requirement = { readonly require: boolean };"],
+    ["an ordinary value read named require", "export const r = rules.require;"],
+    ["a property key named require", "const rules = { require: (v: boolean) => v };"],
+  ] as const;
+
+  for (const [description, sourceText] of nonAcquisitionCases) {
+    it(`accepts ${description}, which loads nothing`, () => {
+      expect(messagesFor(sourceText, 0)).toHaveLength(0);
+    });
+  }
+
   it("accepts an ordinary method that happens to be named require", () => {
     const messages = messagesFor(
       "const rules = { require: (v: boolean) => v };\nexport const d = rules.require(true);",

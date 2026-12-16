@@ -26,13 +26,7 @@ import { posix } from "node:path";
 
 import ts from "typescript";
 
-import {
-  isCalleeName,
-  isDirectCallee,
-  isLoaderReference,
-  isPropertyName,
-  isRuntimeLoader,
-} from "./domain-runtime-loader";
+import { isDirectCallee, isLoaderAcquisition, isRuntimeLoader } from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
@@ -98,13 +92,11 @@ export function findImportHygieneViolations(
 
     // A loader is only a loader where it is called. Letting one be acquired
     // as a value (`const load = import.meta.require;`) would move the load
-    // somewhere this rule cannot see.
-    if (
-      isLoaderReference(node) &&
-      !isDirectCallee(node) &&
-      !isCalleeName(node) &&
-      !isPropertyName(node)
-    ) {
+    // somewhere this rule cannot see. The check is scoped to initializer
+    // positions rather than excluding shapes one by one: a property key, a
+    // type member, or an ordinary `rules.require` read is a declaration or a
+    // read, not an acquisition.
+    if (isLoaderAcquisition(node)) {
       recordDirect(
         node,
         "acquires a runtime loader as a value; guarded domain files must use type-only static imports",

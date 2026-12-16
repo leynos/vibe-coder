@@ -341,6 +341,20 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 10 (4 findings, all reproduced, all fixed):
+  1. A type member (`{ readonly require: boolean }`) and an ordinary
+     `rules.require` read were reported as loader acquisitions. Rather than
+     adding further shape exclusions, the acquisition rule is now scoped to
+     value positions (initializer, argument, assignment, array element, return,
+     parenthesized), which fixes both and keeps property keys accepted.
+  2. `require!("x")` bypassed the call rule because the callee was narrowed
+     differently in two places. `isRuntimeLoader` now unwraps `NonNullExpression`
+     and `as` as well as parentheses.
+  3. `import.meta["require"]` acquired as a value was not recognised;
+     `isLoaderReference` now handles element access.
+  4. The constructor assertions wrapped results in `String()`/`Number()`, which
+     hides a constructor that changes the primitive type. They now compare the
+     raw value; making `seed` return `String(value)` was confirmed to fail.
 - CodeRabbit round 9 (3 findings, all reproduced, all fixed):
   1. Triple-slash directives (`/// <reference types="react" />`) never reach the
      statement tree, so they bypassed the rule. `typeReferenceDirectives` and

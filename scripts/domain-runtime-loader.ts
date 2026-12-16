@@ -40,7 +40,13 @@ export function isRuntimeLoader(expression: ts.Expression): boolean {
     return true;
   }
 
-  if (ts.isParenthesizedExpression(expression)) {
+  // Parentheses, non-null assertions, and `as` casts are all erased, so they
+  // cannot change which loader is being called.
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isNonNullExpression(expression) ||
+    ts.isAsExpression(expression)
+  ) {
     return isRuntimeLoader(expression.expression);
   }
 
@@ -68,9 +74,10 @@ export function isRuntimeLoader(expression: ts.Expression): boolean {
  *
  * @example
  * ```ts
- * // require                 -> true
- * // import.meta.require     -> true
- * // rules.require           -> false
+ * // require                     -> true
+ * // import.meta.require         -> true
+ * // import.meta["require"]      -> true
+ * // rules.require               -> false
  * ```
  */
 export function isLoaderReference(node: ts.Node): boolean {
@@ -82,7 +89,54 @@ export function isLoaderReference(node: ts.Node): boolean {
     return isRequireOnLoaderReceiver(node.expression, node.name.text);
   }
 
+  // `import.meta["require"]` is the same loader as the dotted form.
+  if (ts.isElementAccessExpression(node)) {
+    const key = node.argumentExpression;
+    return ts.isStringLiteralLike(key) && isRequireOnLoaderReceiver(node.expression, key.text);
+  }
+
   return false;
+}
+
+/**
+ * Return true when a node acquires a loader as a value rather than calling it.
+ *
+ * @example
+ * ```ts
+ * // const load = import.meta.require        -> true
+ * // call(import.meta.require, "x")          -> true
+ * // import.meta.require("x")                -> false  (handled as a call)
+ * // const rules = { require: fn }           -> false
+ * // type R = { readonly require: boolean }  -> false
+ * // const r = rules.require                 -> false  (not a loader receiver)
+ * ```
+ */
+export function isLoaderAcquisition(node: ts.Node): boolean {
+  if (!isLoaderReference(node) || isDirectCallee(node)) {
+    return false;
+  }
+
+  const parent = node.parent;
+
+  // A property key or a type-member name declares a shape; it loads nothing.
+  if (ts.isPropertyAssignment(parent) && parent.name === node) {
+    return false;
+  }
+  if (ts.isPropertySignature(parent) && parent.name === node) {
+    return false;
+  }
+
+  // Only a value position counts. Initializers, arguments, array elements,
+  // return values, and assignments are the routes that move a loader around.
+  return (
+    ts.isVariableDeclaration(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isBinaryExpression(parent) ||
+    ts.isCallExpression(parent) ||
+    ts.isArrayLiteralExpression(parent) ||
+    ts.isReturnStatement(parent) ||
+    ts.isParenthesizedExpression(parent)
+  );
 }
 
 /**
