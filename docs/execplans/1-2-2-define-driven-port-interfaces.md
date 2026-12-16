@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections
 `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work
 proceeds.
 
-Status: APPROVED
+Status: COMPLETE
 
 ## Purpose / big picture
 
@@ -149,7 +149,7 @@ Stop and escalate when any of these is breached:
   update `docs/developers-guide.md` port conventions; confirm
   `docs/users-guide.md` needs no change. Add forward-reference to roadmap
   1.3.1.
-- [ ] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalize plan
+- [x] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalize plan
   status and outcomes.
 
 (Timestamps to be filled in during execution.)
@@ -648,9 +648,57 @@ M4 evidence (2026-12-16):
 
 ## Outcomes & retrospective
 
-To be completed at M4. Compare against the four observable outcomes in
-"Purpose / big picture"; note any port signature that proved awkward for the
-1.2.3 stub authors and any churn forced on 1.3.1.
+Implementation, documentation, and local validation are complete. The PR is
+open for hosted review and merge.
+
+Against the four observable outcomes in "Purpose / big picture":
+
+1. **Compiles.** `bun check:types` is clean with all six ports, the three
+   repository sub-interfaces, `Flushable`, and the model seam types present.
+   Sixteen `@ts-expect-error` assertions are live, so the strict-mode
+   behaviours the ports rely on are genuinely enforced rather than merely
+   asserted.
+2. **Boundary clean.** `bun run lint:imports` and
+   `bun run lint:domain-placeholders` both report 0 violations. Deliberately
+   adding `import type { RNG } from "pure-rand"` to a port made the latter exit
+   1, and adding `import { db } from "dexie"` made Biome fail, both confirmed
+   during M2.
+3. **Honest placeholders.** Changing a placeholder to `unknown` made the guard
+   exit 1. A placeholder can no longer be constructed from an object literal at
+   all, because its key is an unexported `unique symbol`; an external literal
+   was confirmed to fail compilation.
+4. **Full gate.** `bun ff` exits 0: 222 unit tests, a11y 2/2, semgrep 0
+   findings, and the Playwright e2e suite passing.
+
+### What was awkward
+
+- **The placeholder guard grew a second job.** It began as a marker/type check
+  and became the enforcement point for the domain's import allow-list. Its
+  runtime-loader rule was rewritten three times; see the Decision Log entry on
+  total detection. A future improvement is to replace the hand-written AST rule
+  with a resolved-module check, once a build step can resolve specifiers.
+- **The replay cursor was a real contract gap, not a nit.** CodeRabbit's
+  "major" finding on round 3 was correct: a snapshot without
+  `lastAppliedSequence` is not a consistent cut, and every caller would have had
+  to persist its own cursor. Adding the field now, before any adapter or Dexie
+  schema exists, avoided a migration later.
+- **`Seed` had to widen.** ADR-005 accepts a string seed; a `number`-only brand
+  would have forced a cast or a hostile type at the boundary.
+
+### Churn forced on later tasks
+
+- **1.2.3 (in-memory stubs).** The stubs must populate `lastAppliedSequence`
+  and use run-unique sequences starting at 1, per the now-explicit contract.
+  They can also reuse the `GameStateRepository` fake in
+  `tests/domain-ports.contract.test.ts`; it is deliberately written as an
+  in-memory reference.
+- **1.3.1 (aggregates).** Replacing the placeholders requires lowering
+  `PLACEHOLDER_BUDGET` by one per retired marker; this is now a roadmap success
+  criterion. The opaque `unique symbol` key means the replacement is a genuine
+  type change, so every `as` cast to a placeholder is a greppable list of call
+  sites to update.
+- **1.4.x (Dexie).** The `runSnapshots` table needs a `lastAppliedSequence`
+  column to honour the port.
 
 ## Context and orientation
 

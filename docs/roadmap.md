@@ -88,7 +88,7 @@ later domain and adapter work. See HLD §"Module layout" and
   - Success: `bun check:types` passes on the empty skeleton; Biome rejects any
     file in `domain/` that imports from `adapters/`.
 
-- [ ] 1.2.2. Define the driven-port interfaces: `GameStateRepository`,
+- [x] 1.2.2. Define the driven-port interfaces: `GameStateRepository`,
   `Clock`, `RandomSource`, `AudioEventSink`, `AssetCatalogue`, and
   `TelemetrySink`.
   - Requires 1.2.1.
