@@ -239,10 +239,11 @@ describe("GameStateRepository", () => {
     const replayed = await repository.eventsSince(id, latest.lastAppliedSequence + 1);
     expect(replayed.map((entry) => entry.sequence)).toEqual([6, 7]);
 
-    // The inclusive-boundary check also proves sequence 5 is present but
-    // excluded by the derived cursor.
-    const inclusive = await repository.eventsSince(id, 6);
-    expect(inclusive.map((entry) => entry.sequence)).toEqual([6, 7]);
+    // Querying from the cursor value itself proves sequence 5 is really
+    // stored: an `appendEvents` that silently dropped it would return only
+    // [6, 7] here too. It also pins the bound as inclusive.
+    const fromCursor = await repository.eventsSince(id, 5);
+    expect(fromCursor.map((entry) => entry.sequence)).toEqual([5, 6, 7]);
 
     expect(await repository.load(id)).toBe(state);
   });

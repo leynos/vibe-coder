@@ -16,6 +16,7 @@ import {
   PLACEHOLDER_BUDGET,
 } from "../scripts/check-domain-placeholders";
 import type { SourceFileInput } from "../scripts/import-boundaries";
+import { importHygieneRejections } from "./import-hygiene-rejections";
 
 /**
  * Build a source-file fixture rooted anywhere in the guarded domain subtree.
@@ -168,66 +169,7 @@ describe("findDomainPlaceholderViolations — marker honesty", () => {
 describe("findDomainPlaceholderViolations — import hygiene", () => {
   // Each rejection has the same shape: one violation whose message names the
   // offending package, or reports a non-type-only import.
-  const rejectionCases = [
-    ["a third-party type import", 'import type { RandomGenerator } from "pure-rand";', "pure-rand"],
-    ["a node builtin import", 'import type { PathLike } from "node:fs";', "node:fs"],
-    [
-      "a value import even from the domain",
-      'import { runId } from "@domain/model/branded";',
-      "type-only",
-    ],
-    [
-      "an import-type expression",
-      'export type External = typeof import("pure-rand");',
-      "pure-rand",
-    ],
-    [
-      "a default value import even when named bindings are type-only",
-      'import Default, { type Foo } from "@domain/model/placeholders";',
-      "type-only",
-    ],
-    ["a value re-export", 'export { runId } from "./branded";', "type-only"],
-    [
-      "an inline type-specifier import, which still emits a runtime import",
-      'import { type Seed } from "./branded";',
-      "type-only",
-    ],
-    ["an inline type-specifier re-export", 'export { type Seed } from "./branded";', "type-only"],
-    [
-      "a type-only import-equals require of a third-party package",
-      'import type TS = require("typescript");',
-      "typescript",
-    ],
-    ["a runtime import() call", 'export const load = () => import("./branded");', "runtime loader"],
-    [
-      "a computed runtime import() call",
-      "export const load = (p: string) => import(p);",
-      "runtime loader",
-    ],
-    [
-      "a runtime require() call, which Bun serves inside ESM",
-      'export const d = require("pure-rand");',
-      "pure-rand",
-    ],
-    ["a parenthesized require() call", 'export const d = (require)("dexie");', "dexie"],
-    [
-      "a parenthesized import.meta.require() call",
-      'export const d = (import.meta.require)("dexie");',
-      "dexie",
-    ],
-    ["a module.require() call", 'export const d = module.require("dexie");', "dexie"],
-    [
-      "a parenthesized import.meta receiver",
-      'export const d = (import.meta).require("dexie");',
-      "dexie",
-    ],
-    ["a parenthesized module receiver", 'export const d = (module).require("dexie");', "dexie"],
-    [
-      "a parenthesized globalThis element-access receiver",
-      'export const d = (globalThis)["require"]("dexie");',
-      "dexie",
-    ],
-  ] as const;
+  const rejectionCases = importHygieneRejections;
 
   for (const [description, sourceText, expected] of rejectionCases) {
     it(`rejects ${description}`, () => {

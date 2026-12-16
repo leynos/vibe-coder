@@ -236,16 +236,11 @@ function acceptPlaceholders(
   _asset: LoadedAsset,
 ): void {}
 
-/** Accept any placeholder cast; the call sites below are compile-only. */
-function acceptPlaceholdersByCast(
-  run: RunState,
-  summary: RunSummary,
-  event: DomainEvent,
-  telemetry: TelemetryEvent,
-  asset: LoadedAsset,
-): void {
-  acceptPlaceholders(run, summary, event, telemetry, asset);
-}
+/** Accept only a run summary, for the mutual-non-assignability checks below. */
+function acceptRunSummary(_value: RunSummary): void {}
+
+/** Accept only a telemetry event, for the mutual-non-assignability checks below. */
+function acceptTelemetryEvent(_value: TelemetryEvent): void {}
 
 // @ts-expect-error: plain strings must not satisfy branded ids.
 acceptRunId("run-1");
@@ -280,4 +275,14 @@ function readPrematureField(state: RunState): number {
 // Referencing the helpers keeps Biome's unused-code analysis quiet while leaving
 // the compile-time assertions above in effect.
 void readPrematureField;
-void acceptPlaceholdersByCast;
+void acceptRunSummary;
+void acceptTelemetryEvent;
+void acceptPlaceholders;
+
+// RunState and RunSummary are distinct nominal types.
+// @ts-expect-error: a RunState is not a RunSummary.
+acceptRunSummary({} as RunState);
+
+// A TelemetryEvent is not a DomainEvent.
+// @ts-expect-error: the placeholders do not collapse into one another.
+acceptTelemetryEvent({} as DomainEvent);

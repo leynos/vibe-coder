@@ -341,6 +341,25 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 11 (6 findings, all reproduced, all fixed):
+  1. Object-literal initializers (`{ load: require }`) and expression-bodied
+     arrows (`() => require`) bypassed the acquisition rule; both are now value
+     positions, while a property *key* still is not.
+  2. `(import.meta as ImportMeta).require("x")` and
+     `(require satisfies typeof require)("x")` bypassed detection. `as` and
+     `satisfies` are erased like parentheses, so both are unwrapped in the
+     callee and receiver paths.
+  3. The plan's gate snippets piped to `tee` without `pipefail`, so a failing
+     gate could look successful. `set -o pipefail` was added.
+  4. `recognised` to `recognized`.
+  5. The inclusive-boundary probe used the same arguments as the derived-cursor
+     call and proved nothing; it now queries from 5 and expects all three
+     entries, so a dropped append would fail.
+  6. `acceptPlaceholdersByCast` was a no-op. It is replaced by negative
+     assertions that each placeholder is not assignable to another; collapsing
+     `RunSummary` into `RunState` was confirmed to make them fail.
+- The growing rejection table moved to `tests/import-hygiene-rejections.ts`,
+  keeping the test file under the size limit.
 - CodeRabbit round 10 (4 findings, all reproduced, all fixed):
   1. A type member (`{ readonly require: boolean }`) and an ordinary
      `rules.require` read were reported as loader acquisitions. Rather than
@@ -350,7 +369,7 @@ M4 evidence (2026-12-16):
   2. `require!("x")` bypassed the call rule because the callee was narrowed
      differently in two places. `isRuntimeLoader` now unwraps `NonNullExpression`
      and `as` as well as parentheses.
-  3. `import.meta["require"]` acquired as a value was not recognised;
+  3. `import.meta["require"]` acquired as a value was not recognized;
      `isLoaderReference` now handles element access.
   4. The constructor assertions wrapped results in `String()`/`Number()`, which
      hides a constructor that changes the primitive type. They now compare the
@@ -1014,13 +1033,18 @@ a gated commit (run the relevant `make` targets first). Capture long output via
 `tee`, e.g.:
 
 ```sh
+set -o pipefail
 bun ff 2>&1 | tee "/tmp/ff-vibe-coder-$(git branch --show-current).out"
 ```
+
+`pipefail` matters: without it the pipeline reports `tee`'s status, so a failed
+gate would still look like a successful gated commit.
 
 Per-milestone gate (sequential — do not run gates in parallel; the build cache
 rewards sequential runs):
 
 ```sh
+set -o pipefail
 make check-fmt 2>&1 | tee "/tmp/fmt-vibe-coder-$(git branch --show-current).out"
 make typecheck 2>&1 | tee "/tmp/types-vibe-coder-$(git branch --show-current).out"
 make lint      2>&1 | tee "/tmp/lint-vibe-coder-$(git branch --show-current).out"

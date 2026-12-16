@@ -45,7 +45,8 @@ export function isRuntimeLoader(expression: ts.Expression): boolean {
   if (
     ts.isParenthesizedExpression(expression) ||
     ts.isNonNullExpression(expression) ||
-    ts.isAsExpression(expression)
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression)
   ) {
     return isRuntimeLoader(expression.expression);
   }
@@ -119,8 +120,9 @@ export function isLoaderAcquisition(node: ts.Node): boolean {
   const parent = node.parent;
 
   // A property key or a type-member name declares a shape; it loads nothing.
-  if (ts.isPropertyAssignment(parent) && parent.name === node) {
-    return false;
+  // The *initializer* is a value position, so `{ load: require }` does.
+  if (ts.isPropertyAssignment(parent)) {
+    return parent.initializer === node;
   }
   if (ts.isPropertySignature(parent) && parent.name === node) {
     return false;
@@ -135,7 +137,9 @@ export function isLoaderAcquisition(node: ts.Node): boolean {
     ts.isCallExpression(parent) ||
     ts.isArrayLiteralExpression(parent) ||
     ts.isReturnStatement(parent) ||
-    ts.isParenthesizedExpression(parent)
+    ts.isParenthesizedExpression(parent) ||
+    ts.isShorthandPropertyAssignment(parent) ||
+    ts.isArrowFunction(parent)
   );
 }
 
@@ -226,7 +230,12 @@ export function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string)
  */
 export function expressionText(expression: ts.Expression): string {
   // `(import.meta).require(…)` is the same receiver as the bare form.
-  if (ts.isParenthesizedExpression(expression)) {
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isNonNullExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression)
+  ) {
     return expressionText(expression.expression);
   }
 
