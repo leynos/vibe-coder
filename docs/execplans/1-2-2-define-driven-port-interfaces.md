@@ -71,8 +71,8 @@ Hard invariants. Violation requires escalation, not a workaround.
   owned by roadmap 1.3.1 and its Valibot work. This plan introduces only
   *opaque, un-constructable placeholders* for the aggregates the ports must
   reference; it must not define their real shape.
-- **`bun ff` must pass fully.** No errors, failures, or violations. Non
-  negotiable.
+- **`bun ff` must pass fully.** No errors, failures, or violations.
+  Non-negotiable.
 
 ## Tolerances (exception triggers)
 
@@ -146,8 +146,9 @@ Stop and escalate when any of these is breached:
 - [x] M2. The six port interfaces + `Flushable` capability + ports barrel, with
   implementability, barrel, and strict-mode tests. (red → green)
 - [x] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
-  update `docs/developers-guide.md` port conventions; confirm `docs/users-guide.md`
-  needs no change. Add forward-reference to roadmap 1.3.1.
+  update `docs/developers-guide.md` port conventions; confirm
+  `docs/users-guide.md` needs no change. Add forward-reference to roadmap
+  1.3.1.
 - [ ] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalize plan
   status and outcomes.
 
@@ -340,6 +341,20 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 8 (7 findings, all reproduced, all fixed):
+  1. `Seed` was `Brand<number, "Seed">`, but ADR-005 requires accepting a
+     32-bit integer *or* a short string. Widened to `number | string`, with
+     `xmur3` hashing left to the adapter (1.3.3).
+  2. The module header claimed inline `type` specifiers were accepted; the
+     implementation rejects them. The header now states the actual rule.
+  3. The marker-workaround note said "avoid the colon form"; a bare prefix is
+     also flagged, so it now says the whole prefix must be avoided. Verified by
+     probe.
+  4. The repository example skipped persisted events when no snapshot existed;
+     it now documents appending only after the initial snapshot exists.
+  5. Missing `@example` blocks on three import-hygiene helpers.
+  6. Two plan bullet continuations exceeded 80 columns.
+  7. `Non-negotiable` was split across lines.
 - CodeRabbit round 7 (6 findings, all reproduced, all fixed):
   1. A parenthesized *receiver*, `(import.meta).require("x")`, still bypassed
      detection; `expressionText` now unwraps `ParenthesizedExpression`.
@@ -349,9 +364,9 @@ M4 evidence (2026-12-16):
   3. `Flushable` presented `pagehide` as a reliable drain. It is now documented
      as best-effort, with `visibilitychange` as the real flush point, because a
      terminating document may discard pending asynchronous work.
-  4-5. Article and spelling corrections in the plan (`a RunSnapshot`,
+  4. Article and spelling corrections in the plan (`a RunSnapshot`,
      `parenthesized`, `Non-negotiable`).
-  6. The guard test file had grown past 400 lines again. The repeated
+  5. The guard test file had grown past 400 lines again. The repeated
      rejection and acceptance cases are now tables; the file is 376 lines with
      no loss of coverage.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
@@ -383,14 +398,17 @@ M4 evidence (2026-12-16):
   comment-aware.
   Evidence: M1 run of `bun run lint:domain-placeholders` reported
   `src/domain/model/placeholders.ts:10:9 malformed placeholder marker`.
-  Impact: the prose was reworded rather than the guard loosened. Any future
-  prose that names the marker literal must be written without the colon form.
+  Impact: the prose was reworded rather than the guard loosened. The scan is a
+  plain-text prefix search, so prose must avoid the whole prefix, not merely the
+  colon form: even a bare occurrence is reported as malformed. Verified by
+  probing a comment that contains the bare prefix unchanged.
 
 - Observation: ADR numbers do not match the file names the plan cites. The
   plan refers to "ADR-009 semantic audio" and "ADR-008 assets"; the actual
-  files are `adr-008-use-development-time-image-generation-with-asset-promotion.md`
-  and `adr-009-use-semantic-audio-events-for-reactive-sound.md`. The port
-  decisions are unaffected; only the citations in this plan are stale.
+  files are
+  `adr-008-use-development-time-image-generation-with-asset-promotion.md` and
+  `adr-009-use-semantic-audio-events-for-reactive-sound.md`. The port decisions
+  are unaffected; only the citations in this plan are stale.
   Evidence: `ls docs/adr-*`.
   Impact: M3 cites ADRs by their real file names.
 
@@ -501,6 +519,15 @@ M4 evidence (2026-12-16):
   stub exists, than after the Dexie schema (1.4.1) fixes the row shape.
   Date/Author: 2026-12-16, implementation, in response to the CodeRabbit review.
 
+- Decision: `Seed` is `Brand<number | string, "Seed">`, not a number.
+  Rationale: ADR-005 §"Seeding strategy" explicitly accepts the user-facing
+  seed as either a 32-bit unsigned integer or a short string. Typing it as a
+  number would have forced a cast at the boundary or, worse, a string-seed
+  feature added later against a hostile type. Hashing with `xmur3` stays in
+  the adapter (1.3.3); the domain carries the user's input unchanged.
+  Date/Author: 2026-12-16, implementation, in response to the CodeRabbit
+  review.
+
 - Decision: `docs/users-guide.md` needs no change for this slice.
   Rationale: it is entirely player-facing prose about the core loop, policies,
   and starting ritual; it names no port, adapter, or interface, and this change
@@ -601,7 +628,7 @@ plan, and they live in the model, not in ports):
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 
 export type RunId = Brand<string, "RunId">;
-export type Seed = Brand<number, "Seed">;
+export type Seed = Brand<number | string, "Seed">;
 export type TickIndex = Brand<number, "TickIndex">;
 export type StageId = Brand<string, "StageId">;
 export type AssetId = Brand<string, "AssetId">;
@@ -610,7 +637,7 @@ export type MonotonicMillis = Brand<number, "MonotonicMillis">;
 export type SubstreamLabel = Brand<string, "SubstreamLabel">;
 
 export const runId = (value: string): RunId => value as RunId;
-export const seed = (value: number): Seed => value as Seed;
+export const seed = (value: number | string): Seed => value as Seed;
 export const tickIndex = (value: number): TickIndex => value as TickIndex;
 export const stageId = (value: string): StageId => value as StageId;
 export const assetId = (value: string): AssetId => value as AssetId;

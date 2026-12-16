@@ -9,9 +9,9 @@
  *
  * The rules are deliberately strict about what counts as "type-only":
  * `verbatimModuleSyntax` preserves several forms that look erased but still emit
- * a runtime `import {} from "..."`. Only a statement-level `import type` /
- * `export type`, or an inline specifier that leaves at least one real type
- * binding, is accepted.
+ * a runtime `import {} from "..."`. Only the statement-level `import type` /
+ * `export type` forms are accepted; an inline `type` on individual specifiers
+ * is not, because it still emits an empty runtime import.
  *
  * @example
  * ```ts
@@ -244,12 +244,32 @@ function isRuntimeLoader(expression: ts.Expression): boolean {
 /** Names of the receivers that own a module-loading `require`. */
 const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "global"]);
 
-/** Return true when `receiver.<name>` names a module loader. */
+/**
+ * Return true when `receiver.<name>` names a module loader.
+ *
+ * @example
+ * ```ts
+ * // isRequireOnLoaderReceiver(import.meta, "require") -> true
+ * // isRequireOnLoaderReceiver(module, "require")      -> true
+ * // isRequireOnLoaderReceiver(rules, "require")       -> false
+ * // isRequireOnLoaderReceiver(import.meta, "resolve") -> false
+ * ```
+ */
 function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boolean {
   return name === "require" && LOADER_RECEIVER_NAMES.has(expressionText(receiver));
 }
 
-/** Return the dotted name of a simple property-access chain, or the empty string. */
+/**
+ * Return the dotted name of a simple property-access chain, or the empty string.
+ *
+ * @example
+ * ```ts
+ * // expressionText(import.meta)              -> "import.meta"
+ * // expressionText((import.meta))            -> "import.meta"
+ * // expressionText(module)                   -> "module"
+ * // expressionText(getRules())               -> ""
+ * ```
+ */
 function expressionText(expression: ts.Expression): string {
   // `(import.meta).require(…)` is the same receiver as the bare form.
   if (ts.isParenthesizedExpression(expression)) {
@@ -273,7 +293,17 @@ function expressionText(expression: ts.Expression): string {
   return "";
 }
 
-/** Return true when a repository path is the domain root or lives beneath it. */
+/**
+ * Return true when a repository path is the domain root or lives beneath it.
+ *
+ * @example
+ * ```ts
+ * // isInsideDomain("src/domain")                -> true
+ * // isInsideDomain("src/domain/ports/x.ts")     -> true
+ * // isInsideDomain("src/domainish/x.ts")        -> false
+ * // isInsideDomain("scripts/x.ts")              -> false
+ * ```
+ */
 function isInsideDomain(repositoryPath: string): boolean {
   return repositoryPath === "src/domain" || repositoryPath.startsWith("src/domain/");
 }

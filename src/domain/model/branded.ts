@@ -28,8 +28,15 @@ export type Brand<T, B extends string> = T & { readonly __brand: B };
 /** Identifier of one playthrough. */
 export type RunId = Brand<string, "RunId">;
 
-/** User-facing seed, hashed to 32 bits by the adapter (ADR-005). */
-export type Seed = Brand<number, "Seed">;
+/**
+ * User-facing seed: a 32-bit unsigned integer or a short string.
+ *
+ * ADR-005 §"Seeding strategy" accepts both forms, and hashing a string seed
+ * with `xmur3` is the adapter's job (roadmap 1.3.3), so the domain carries the
+ * user's input unchanged. Widening to `number | string` rather than hashing
+ * here keeps the pure layer free of the PRNG.
+ */
+export type Seed = Brand<number | string, "Seed">;
 
 /** Zero-based simulation tick counter. */
 export type TickIndex = Brand<number, "TickIndex">;
@@ -71,15 +78,16 @@ export const runId = (value: string): RunId => value as RunId;
 /**
  * Brand a user-facing seed.
  *
- * @param value - Raw seed number.
- * @returns The same number, branded.
+ * @param value - Raw seed, as a 32-bit unsigned integer or a short string.
+ * @returns The same value, branded.
  *
  * @example
  * ```ts
- * seed(42); // Seed
+ * seed(42);            // Seed
+ * seed("tiny-dragon"); // Seed
  * ```
  */
-export const seed = (value: number): Seed => value as Seed;
+export const seed = (value: number | string): Seed => value as Seed;
 
 /**
  * Brand a tick counter.

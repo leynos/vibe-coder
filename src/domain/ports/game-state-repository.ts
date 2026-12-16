@@ -20,19 +20,23 @@
  *
  * @example
  * ```ts
- * // Append first: a crash between the two writes must never leave a snapshot
- * // whose `lastAppliedSequence` names an event that was never persisted.
+ * // A run always has an initial snapshot before its first append. Without one,
+ * // a crash after `appendEvents` would leave events that no snapshot covers.
+ * await repository.putSnapshot(initialSnapshot);
+ *
+ * // Then append before snapshotting: a crash between the two writes must never
+ * // leave a snapshot whose `lastAppliedSequence` names an event that was never
+ * // persisted.
  * await repository.appendEvents(entries);
  * await repository.putSnapshot(snapshot);
  *
- * const latest = await repository.latestSnapshot(runId);
- * if (latest === undefined) {
- *   return; // Nothing persisted yet, so there is no history to replay.
- * }
- *
  * // The snapshot records how far it had replayed, so a restart needs no
  * // in-memory cursor. `eventsSince` is inclusive, hence the `+ 1`.
- * const tail = await repository.eventsSince(runId, latest.lastAppliedSequence + 1);
+ * const latest = await repository.latestSnapshot(runId);
+ * const tail = await repository.eventsSince(
+ *   runId,
+ *   latest === undefined ? 1 : latest.lastAppliedSequence + 1,
+ * );
  * ```
  */
 

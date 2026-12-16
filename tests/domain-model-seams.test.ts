@@ -52,8 +52,12 @@ describe("branded primitives", () => {
     expect(String(runId("run-1"))).toBe("run-1");
   });
 
-  it("seed returns its input unchanged", () => {
+  it("seed returns a numeric seed unchanged", () => {
     expect(Number(seed(42))).toBe(42);
+  });
+
+  it("seed returns a string seed unchanged, as ADR-005 requires", () => {
+    expect(String(seed("tiny-dragon"))).toBe("tiny-dragon");
   });
 
   it("tickIndex returns its input unchanged", () => {
