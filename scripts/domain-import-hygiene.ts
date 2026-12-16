@@ -200,8 +200,9 @@ function describeImportViolation(
  * ```ts
  * // import("./x")          -> true
  * // require("./x")         -> true
- * // import.meta.require("./x") -> true
- * // other("./x")           -> false
+ * // import.meta.require("./x")      -> true
+ * // import.meta["require"]("./x")   -> true
+ * // other("./x")                    -> false
  * ```
  */
 function isRuntimeLoader(expression: ts.Expression): boolean {
@@ -215,6 +216,12 @@ function isRuntimeLoader(expression: ts.Expression): boolean {
 
   if (ts.isPropertyAccessExpression(expression)) {
     return expression.name.text === "require";
+  }
+
+  // `import.meta["require"](...)` is the same loader as the dotted form.
+  if (ts.isElementAccessExpression(expression)) {
+    const key = expression.argumentExpression;
+    return ts.isStringLiteralLike(key) && key.text === "require";
   }
 
   return false;

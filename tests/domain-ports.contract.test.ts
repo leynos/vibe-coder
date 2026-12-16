@@ -215,20 +215,31 @@ describe("GameStateRepository", () => {
       lastAppliedSequence: 5,
       state,
     });
+    // Sequences continue past the snapshot's cursor; sequence 1 is already
+    // folded into the snapshot and must not be replayed.
     await repository.appendEvents([
-      { runId: id, tick: tickIndex(11), sequence: 0, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 1, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(11), sequence: 7, event: {} as DomainEvent },
     ]);
 
     const latest = await repository.latestSnapshot(id);
-    const replayed = await repository.eventsSince(id, 1);
+    expect(latest).toBeDefined();
+    if (latest === undefined) {
+      throw new Error("snapshot should have been persisted");
+    }
 
-    expect(latest?.tick).toBe(tickIndex(10));
     // The cursor survives the snapshot, so replay after a restart needs no
     // in-memory state.
-    expect(latest?.lastAppliedSequence).toBe(5);
-    expect(replayed).toHaveLength(1);
-    expect(replayed[0]?.sequence).toBe(1);
+    expect(latest.lastAppliedSequence).toBe(5);
+
+    // Replay resumes at the next unprocessed sequence, and the bound is
+    // inclusive, so 6 is included and 5 — already applied — is not.
+    const replayed = await repository.eventsSince(id, latest.lastAppliedSequence + 1);
+    expect(replayed.map((entry) => entry.sequence)).toEqual([6, 7]);
+
+    const inclusive = await repository.eventsSince(id, 6);
+    expect(inclusive.map((entry) => entry.sequence)).toEqual([6, 7]);
+
     expect(await repository.load(id)).toBe(state);
   });
 

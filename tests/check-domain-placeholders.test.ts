@@ -9,15 +9,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import {
   findDomainPlaceholderViolations,
   formatViolation,
-  getDomainSourceFiles,
-  main,
   PLACEHOLDER_BUDGET,
 } from "../scripts/check-domain-placeholders";
 import type { SourceFileInput } from "../scripts/import-boundaries";
@@ -369,60 +364,6 @@ describe("formatViolation", () => {
         message: 'declares a type using "unknown"',
       }),
     ).toBe('src/domain/model/placeholders.ts:3:14 declares a type using "unknown"');
-  });
-});
-
-describe("main", () => {
-  it("returns 1 and reports each violation when the guard fails", () => {
-    const reported: string[] = [];
-    const exitCode = main({
-      sourceFiles: [buildFile("export type RunState = unknown;")],
-      budget: 0,
-      writeError: (message) => reported.push(message),
-      writeInfo: () => {},
-    });
-
-    expect(exitCode).toBe(1);
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toContain("unknown");
-  });
-
-  it("returns 0 when the guarded source is clean", () => {
-    const exitCode = main({
-      sourceFiles: [buildFile('import type { RunId } from "@domain/model/branded";')],
-      budget: 0,
-      writeError: () => {},
-      writeInfo: () => {},
-    });
-
-    expect(exitCode).toBe(0);
-  });
-});
-
-describe("getDomainSourceFiles", () => {
-  it("discovers every TypeScript source extension, not only .ts", () => {
-    const root = mkdtempSync(join(tmpdir(), "domain-guard-"));
-    try {
-      for (const name of ["a.ts", "b.tsx", "c.mts", "d.cts"]) {
-        mkdirSync(join(root, "src/domain/model"), { recursive: true });
-        writeFileSync(join(root, "src/domain/model", name), "export type X = string;\n");
-      }
-      mkdirSync(join(root, "src/app"), { recursive: true });
-      writeFileSync(join(root, "src/app/outside.ts"), "export type X = string;\n");
-
-      const discovered = getDomainSourceFiles(root)
-        .map((file) => file.path)
-        .sort();
-
-      expect(discovered).toEqual([
-        "src/domain/model/a.ts",
-        "src/domain/model/b.tsx",
-        "src/domain/model/c.mts",
-        "src/domain/model/d.cts",
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 });
 

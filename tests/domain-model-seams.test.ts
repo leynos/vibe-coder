@@ -42,40 +42,42 @@ import {
 
 describe("branded primitives", () => {
   // Each constructor is a cast, so the only thing worth asserting is that it
-  // returns its input unchanged. Every call is written out rather than driven
-  // from a table: a table would call each constructor through a union of
-  // function types, which intersects their parameter types and hides any
-  // signature change behind a cast.
+  // returns its input unchanged. The result is unwrapped to its primitive
+  // before comparison so the expectation names the *original* input rather
+  // than a second call, which would hide a constructor that returns a
+  // constant. Every call is written out rather than driven from a table: a
+  // table would call each constructor through a union of function types,
+  // which intersects their parameter types and hides a signature change.
   it("runId returns its input unchanged", () => {
-    expect(runId("run-1")).toBe(runId("run-1"));
+    expect(String(runId("run-1"))).toBe("run-1");
   });
 
   it("seed returns its input unchanged", () => {
-    expect(seed(42)).toBe(seed(42));
+    expect(Number(seed(42))).toBe(42);
   });
 
   it("tickIndex returns its input unchanged", () => {
-    expect(tickIndex(7)).toBe(tickIndex(7));
+    expect(Number(tickIndex(7))).toBe(7);
   });
 
   it("stageId returns its input unchanged", () => {
-    expect(stageId("garage")).toBe(stageId("garage"));
+    expect(String(stageId("garage"))).toBe("garage");
   });
 
   it("assetId returns its input unchanged", () => {
-    expect(assetId("sprite/desk")).toBe(assetId("sprite/desk"));
+    expect(String(assetId("sprite/desk"))).toBe("sprite/desk");
   });
 
   it("isoTimestamp returns its input unchanged", () => {
-    expect(isoTimestamp("2026-12-16T00:00:00.000Z")).toBe(isoTimestamp("2026-12-16T00:00:00.000Z"));
+    expect(String(isoTimestamp("2026-12-16T00:00:00.000Z"))).toBe("2026-12-16T00:00:00.000Z");
   });
 
   it("monotonicMillis returns its input unchanged", () => {
-    expect(monotonicMillis(1234)).toBe(monotonicMillis(1234));
+    expect(Number(monotonicMillis(1234))).toBe(1234);
   });
 
   it("substreamLabel returns its input unchanged", () => {
-    expect(substreamLabel("incidents")).toBe(substreamLabel("incidents"));
+    expect(String(substreamLabel("incidents"))).toBe("incidents");
   });
 
   it("keeps a brand assignable to its underlying primitive", () => {

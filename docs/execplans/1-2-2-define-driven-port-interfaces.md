@@ -313,6 +313,23 @@ M4 evidence (2026-12-16):
      block.
   7. The contract test file is under the size limit now; noted for 1.2.3, when
      the stubs can share the fakes.
+- CodeRabbit round 5 (6 findings, all reproduced, all fixed):
+  1. `import.meta["require"]("x")` reached the final `false` branch, so the
+     element-access form of the same loader was missed.
+  2. The plan's own target-state examples still showed the old, constructable
+     `__placeholder` string key and an `RunSnapshot` without
+     `lastAppliedSequence`; both were brought in line with the implementation.
+  3. The constructor tests compared `seed(42)` with a second `seed(42)` call,
+     which passes for a constructor returning a constant. Each now unwraps the
+     result and compares against the raw input.
+  4. The repository contract test replayed from sequence 1 while the snapshot
+     claimed `lastAppliedSequence: 5`, accepting an incorrect recovery cursor.
+     Events now continue past 5 and the cursor is derived as
+     `lastAppliedSequence + 1`.
+  5. `tests/check-domain-placeholders.test.ts` reached 434 lines. The CLI and
+     discovery suites moved to
+     `tests/check-domain-placeholder-cli.test.ts`; both files are now under 400.
+  6. (Same as 3; the review listed it once with a line range.)
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running
@@ -614,19 +631,24 @@ export type AudioEvent = { readonly tag: AudioEventTag };
 ```
 
 `src/domain/model/placeholders.ts` — opaque, un-constructable stand-ins for
-later aggregates. Each is a nominal dead-end carrying a task-tagged marker:
+later aggregates. The marker key is an unexported `unique symbol`, so no
+external object literal can satisfy it, whatever the key is spelled. Each is a
+nominal dead-end carrying a task-tagged marker:
 
 ```typescript
-/** @placeholder:1.3.1 Replace with the Valibot-backed aggregate. Opaque on purpose. */
-export type RunState = { readonly __placeholder: "RunState@1.3.1" };
+/** Declared here and never exported, so the key cannot be forged. */
+declare const opaqueMarker: unique symbol;
+
+/** @placeholder:1.3.1 Replace with the Valibot-backed aggregate. Dead end. */
+export type RunState = { readonly [opaqueMarker]: "RunState@1.3.1" };
 /** @placeholder:1.3.1 */
-export type RunSummary = { readonly __placeholder: "RunSummary@1.3.1" };
+export type RunSummary = { readonly [opaqueMarker]: "RunSummary@1.3.1" };
 /** @placeholder:2.1.1 Domain event emitted by simulateTick. */
-export type DomainEvent = { readonly __placeholder: "DomainEvent@2.1.1" };
+export type DomainEvent = { readonly [opaqueMarker]: "DomainEvent@2.1.1" };
 /** @placeholder:5.3.1 Per-run telemetry record drained to a TelemetrySink. */
-export type TelemetryEvent = { readonly __placeholder: "TelemetryEvent@5.3.1" };
+export type TelemetryEvent = { readonly [opaqueMarker]: "TelemetryEvent@5.3.1" };
 /** @placeholder:8.3.4 Runtime asset returned by the AssetCatalogue. */
-export type LoadedAsset = { readonly __placeholder: "LoadedAsset@8.3.4" };
+export type LoadedAsset = { readonly [opaqueMarker]: "LoadedAsset@8.3.4" };
 ```
 
 (Marker tags name the task that will replace each placeholder. The guard in M0
@@ -742,6 +764,8 @@ export type RunSnapshot = {
   readonly runId: RunId;
   readonly tick: TickIndex;
   readonly createdAt: IsoTimestamp;
+  /** Highest sequence already folded into `state`; the durable replay cursor. */
+  readonly lastAppliedSequence: number;
   /** Opaque to the port until 1.3.1 defines RunState; persisted as a blob. */
   readonly state: RunState;
 };
