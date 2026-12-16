@@ -54,7 +54,7 @@ const GUARDED_ROOTS = ["src/domain/model", "src/domain/ports"] as const;
  * Every downstream task drives this number towards zero, and adding or removing
  * a placeholder forces a conscious edit here rather than a silent drift.
  */
-export const PLACEHOLDER_BUDGET = 0;
+export const PLACEHOLDER_BUDGET = 6;
 
 /** Marker form required by the guard: `@placeholder:<dotted task id>`. */
 const VALID_MARKER = /@placeholder:\d+(?:\.\d+)+/g;

@@ -140,7 +140,7 @@ Stop and escalate when any of these is breached:
 
 - [x] M0. Tooling guardrails: placeholder-honesty guard + import-guard
   extension, with their own unit tests. (red → green)
-- [ ] M1. Domain model seam: branded primitives + constructors,
+- [x] M1. Domain model seam: branded primitives + constructors,
   `RandomSourceSnapshot`, `AudioEvent` tag union, opaque aggregate placeholders,
   model barrel. (red → green)
 - [ ] M2. The six port interfaces + `Flushable` capability + ports barrel, with
@@ -166,6 +166,21 @@ M0 evidence (2026-12-16):
   a "stays inside `src/domain`" concept that the layer checker does not model,
   and the plan permits either home provided `bun ff` runs it.
 - The marker budget starts at 0 and rises with M1's placeholders.
+
+M1 evidence (2026-12-16):
+
+- Red: `bun test tests/domain-model-seams.test.ts` failed with
+  `Cannot find module '@domain/model/branded'`.
+- Green: 11 tests pass; `bun check:types` is clean, which is the real
+  assertion for the `@ts-expect-error` cases — a stale directive would be a
+  compile error.
+- The guard caught a `@placeholder:` word inside its own prose during M1 and
+  failed; the prose was reworded rather than the guard loosened.
+- Marker budget set to 6: five aggregate placeholders plus the `AudioEvent`
+  payload marker.
+- Deliberate-red check for acceptance: replacing the `RunState` placeholder with
+  `unknown` made `bun run lint:domain-placeholders` exit 1; the file was then
+  restored.
 
 ## Surprises & discoveries
 
