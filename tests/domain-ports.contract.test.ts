@@ -293,8 +293,11 @@ describe("strict-mode pins", () => {
   it("keeps exactOptionalPropertyTypes in force for optional port members", () => {
     type OptionalLabel = { readonly label?: string };
 
-    // The assignment is the assertion; the object is built separately so the
-    // expected compile error stays on one line.
+    // `bun test` does not type-check, so the runtime assertions below prove
+    // nothing about the compiler flag. This pin is enforced by `bun
+    // check:types`: if the flag were dropped, the `@ts-expect-error` would
+    // become unused and `tsc` would fail. The object is built on one line so
+    // the expected error stays attached to the directive.
     // @ts-expect-error: an explicit `undefined` needs the property to admit it.
     const explicitUndefined: OptionalLabel = { label: undefined };
     const omitted: OptionalLabel = {};

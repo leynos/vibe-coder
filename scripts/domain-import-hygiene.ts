@@ -90,14 +90,16 @@ export function findImportHygieneViolations(
     }
 
     // A runtime `import()` is always a value import, and a computed argument
-    // cannot be checked, so both are rejected outright.
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    // cannot be checked, so both are rejected outright. `require` is checked
+    // too: Bun serves it inside ES modules, so ESM syntax alone does not
+    // exclude that route.
+    if (ts.isCallExpression(node) && isRuntimeLoader(node.expression)) {
       const [argument] = node.arguments;
       const importPath =
         argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
       recordDirect(
         node,
-        `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
+        `uses a runtime loader for "${importPath}"; guarded domain files must use type-only static imports`,
       );
     }
 
@@ -189,6 +191,33 @@ function describeImportViolation(
   }
 
   return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
+}
+
+/**
+ * Return true for the callees that load a module at runtime.
+ *
+ * @example
+ * ```ts
+ * // import("./x")          -> true
+ * // require("./x")         -> true
+ * // import.meta.require("./x") -> true
+ * // other("./x")           -> false
+ * ```
+ */
+function isRuntimeLoader(expression: ts.Expression): boolean {
+  if (expression.kind === ts.SyntaxKind.ImportKeyword) {
+    return true;
+  }
+
+  if (ts.isIdentifier(expression)) {
+    return expression.text === "require";
+  }
+
+  if (ts.isPropertyAccessExpression(expression)) {
+    return expression.name.text === "require";
+  }
+
+  return false;
 }
 
 /** Return true when a repository path is the domain root or lives beneath it. */

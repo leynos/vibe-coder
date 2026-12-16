@@ -54,6 +54,12 @@ export type EventLogKey = readonly [runId: RunId, tick: TickIndex, sequence: num
  * replaying from zero would reapply them. A snapshot is therefore a
  * *consistent cut*: it captures state as of this sequence, and replay resumes
  * at the next one.
+ *
+ * `sequence` is unique across the whole run, not per tick: it never restarts,
+ * so ordering survives ticks, snapshots, and reloads. A run with no applied
+ * events uses `0` as its sentinel, and the first real event is sequence `1`.
+ * Replay therefore starts at `1` for a fresh run, and at
+ * `lastAppliedSequence + 1` after a snapshot.
  */
 export type RunSnapshot = {
   readonly runId: RunId;
@@ -64,7 +70,12 @@ export type RunSnapshot = {
   readonly state: RunState;
 };
 
-/** One persisted domain event. */
+/**
+ * One persisted domain event.
+ *
+ * `sequence` is unique per run and monotonic; `0` is reserved for "nothing
+ * applied yet", so the first event is `1`.
+ */
 export type EventLogEntry = {
   readonly runId: RunId;
   readonly tick: TickIndex;

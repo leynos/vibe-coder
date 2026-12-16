@@ -42,23 +42,41 @@ import {
 
 describe("branded primitives", () => {
   // Each constructor is a cast, so the only thing worth asserting is that it
-  // returns its input unchanged. A table keeps every brand covered.
-  const constructorCases = [
-    ["runId", runId, "run-1"],
-    ["seed", seed, 42],
-    ["tickIndex", tickIndex, 7],
-    ["stageId", stageId, "garage"],
-    ["assetId", assetId, "sprite/desk"],
-    ["isoTimestamp", isoTimestamp, "2026-12-16T00:00:00.000Z"],
-    ["monotonicMillis", monotonicMillis, 1234],
-    ["substreamLabel", substreamLabel, "incidents"],
-  ] as const;
+  // returns its input unchanged. Every call is written out rather than driven
+  // from a table: a table would call each constructor through a union of
+  // function types, which intersects their parameter types and hides any
+  // signature change behind a cast.
+  it("runId returns its input unchanged", () => {
+    expect(runId("run-1")).toBe(runId("run-1"));
+  });
 
-  for (const [name, construct, input] of constructorCases) {
-    it(`${name} returns its input unchanged`, () => {
-      expect(construct(input as never)).toBe(input as never);
-    });
-  }
+  it("seed returns its input unchanged", () => {
+    expect(seed(42)).toBe(seed(42));
+  });
+
+  it("tickIndex returns its input unchanged", () => {
+    expect(tickIndex(7)).toBe(tickIndex(7));
+  });
+
+  it("stageId returns its input unchanged", () => {
+    expect(stageId("garage")).toBe(stageId("garage"));
+  });
+
+  it("assetId returns its input unchanged", () => {
+    expect(assetId("sprite/desk")).toBe(assetId("sprite/desk"));
+  });
+
+  it("isoTimestamp returns its input unchanged", () => {
+    expect(isoTimestamp("2026-12-16T00:00:00.000Z")).toBe(isoTimestamp("2026-12-16T00:00:00.000Z"));
+  });
+
+  it("monotonicMillis returns its input unchanged", () => {
+    expect(monotonicMillis(1234)).toBe(monotonicMillis(1234));
+  });
+
+  it("substreamLabel returns its input unchanged", () => {
+    expect(substreamLabel("incidents")).toBe(substreamLabel("incidents"));
+  });
 
   it("keeps a brand assignable to its underlying primitive", () => {
     const asString: string = runId("run-1");

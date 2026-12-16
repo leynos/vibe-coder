@@ -256,14 +256,28 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     const messages = messagesFor('export const load = () => import("./branded");', 0);
 
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("dynamic import");
+    expect(messages[0]).toContain("runtime loader");
   });
 
   it("rejects a computed runtime import() call", () => {
     const messages = messagesFor("export const load = (p: string) => import(p);", 0);
 
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("dynamic import");
+    expect(messages[0]).toContain("runtime loader");
+  });
+
+  it("rejects a runtime require() call, which Bun serves inside ESM", () => {
+    const messages = messagesFor('export const d = require("pure-rand");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("pure-rand");
+  });
+
+  it("rejects an import.meta.require() call", () => {
+    const messages = messagesFor('export const d = import.meta.require("pure-rand");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("pure-rand");
   });
 
   it("rejects a domain alias that traverses out of src/domain", () => {
@@ -320,6 +334,17 @@ describe("findDomainPlaceholderViolations — scope", () => {
         "src/app/app.tsx",
       ),
     ).toHaveLength(0);
+  });
+
+  it("parses guarded .tsx files with the TSX grammar so JSX does not hide imports", () => {
+    const messages = messagesFor(
+      'import type { X } from "pure-rand";\nexport const C = () => <div />;\n',
+      0,
+      "src/domain/model/view.tsx",
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("pure-rand");
   });
 
   it("guards the ports subtree as well as the model subtree", () => {

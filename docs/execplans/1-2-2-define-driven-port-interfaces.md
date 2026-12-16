@@ -293,6 +293,26 @@ M4 evidence (2026-12-16):
      is not valid ordered-list syntax.
 - `src/domain/ports/game-state-repository.ts` contract change is a deliberate
   widening of the seam before any adapter exists. Recorded in the Decision Log.
+- CodeRabbit round 4 (7 findings, all reproduced, all fixed):
+  1. `require("x")` and `import.meta.require("x")` bypassed the import rule;
+     Bun serves `require` inside ESM, so that route was open. Both callee shapes
+     are now rejected.
+  2. A `.tsx` file was parsed with the TS grammar, producing recovery
+     diagnostics; verified by parsing a JSX file both ways. The parser now uses
+     the existing `getScriptKind` helper.
+  3. The replay cursor contract did not say whether `sequence` is per-run or
+     per-tick, nor what a fresh run stores. Both are now stated: run-unique and
+     monotonic, `0` is the empty-log sentinel, the first event is `1`.
+  4. The `exactOptionalPropertyTypes` pin implied the runtime assertions proved
+     the flag; `bun test` does not type-check, so the comment now says
+     `check:types` is the enforcement.
+  5. The constructor table called every constructor through a union of function
+     types, which intersects parameters and hides signature changes. Replaced
+     with one direct test per constructor.
+  6. A worktree path made a plan paragraph exceed 80 columns; moved to a code
+     block.
+  7. The contract test file is under the size limit now; noted for 1.2.3, when
+     the stubs can share the fakes.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running
@@ -881,8 +901,13 @@ Stage A is understanding (done in this draft). Stages B–D are executed
 
 ## Concrete steps
 
-Work from the repository root
-`/home/leynos/.lody/repos/github---leynos---vibe-coder/worktrees/33c9d4a7-4db5-44ae-b100-b77e6e17c23c`.
+Work from the repository root. (This is the planning worktree; substitute the
+checked-out worktree for the task.)
+
+```text
+/home/leynos/.lody/repos/github---leynos---vibe-coder/worktrees/33c9d4a7-4db5-44ae-b100-b77e6e17c23c
+```
+
 Branch: `1-2-2-define-driven-port-interfaces`. Commit after each milestone with
 a gated commit (run the relevant `make` targets first). Capture long output via
 `tee`, e.g.:

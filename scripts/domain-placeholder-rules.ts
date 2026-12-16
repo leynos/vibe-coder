@@ -15,6 +15,7 @@
 import ts from "typescript";
 
 import { findImportHygieneViolations } from "./domain-import-hygiene";
+import { getScriptKind } from "./import-boundary-paths";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 import type { SourceFileInput } from "./import-boundaries";
 
@@ -87,12 +88,14 @@ export function findDomainPlaceholderViolations(
       continue;
     }
 
+    // A `.tsx` file needs the TSX grammar; under the TS grammar JSX produces
+    // recovery errors and the recovered AST can hide what the rules inspect.
     const source = ts.createSourceFile(
       file.path,
       file.sourceText,
       ts.ScriptTarget.Latest,
       true,
-      ts.ScriptKind.TS,
+      getScriptKind(file.path),
     );
 
     violations.push(
