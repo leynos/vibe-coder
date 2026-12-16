@@ -341,6 +341,18 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- Decision: runtime-loader detection is **total**, not shape-enumerated.
+  Rationale: rounds 4 to 11 each surfaced another AST shape that carried a
+  loader past the guard — parentheses, `as`, `satisfies`, `!`, element access,
+  object-literal initializers, arrow bodies — because the rule enumerated the
+  shapes it knew. A loader is only ever *called*, so the rule now rejects any
+  evaluation of a loader: a call, or an acquisition as a value (whose call the
+  guard could not otherwise see). The only exemptions are declarations that
+  merely spell the word (property keys, type members) and type positions
+  (`typeof require`). Wrappers are stripped by one shared `unwrap`, so a new
+  erased wrapper cannot reopen the gap. Verified against 19 routes at once.
+  Date/Author: 2026-12-16, implementation.
+
 - CodeRabbit round 11 (6 findings, all reproduced, all fixed):
   1. Object-literal initializers (`{ load: require }`) and expression-bodied
      arrows (`() => require`) bypassed the acquisition rule; both are now value

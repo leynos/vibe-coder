@@ -26,7 +26,7 @@ import { posix } from "node:path";
 
 import ts from "typescript";
 
-import { isDirectCallee, isLoaderAcquisition, isRuntimeLoader } from "./domain-runtime-loader";
+import { isLoaderAcquisition, isRuntimeLoaderCall } from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
@@ -107,7 +107,7 @@ export function findImportHygieneViolations(
     // cannot be checked, so both are rejected outright. `require` is checked
     // too: Bun serves it inside ES modules, so ESM syntax alone does not
     // exclude that route.
-    if (ts.isCallExpression(node) && isRuntimeLoader(node.expression)) {
+    if (ts.isCallExpression(node) && isRuntimeLoaderCall(node)) {
       const [argument] = node.arguments;
       const importPath =
         argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
