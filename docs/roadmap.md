@@ -119,7 +119,9 @@ informs the simulation contract in phase 2. See HLD §"Domain model" and
   - See HLD §"Core aggregates".
   - Success: Valibot parse accepts valid objects and rejects invalid ones;
     `AllocationPolicy` schema enforces percentages summing to 100; type tests
-    cover all fields.
+    cover all fields; zero `@placeholder:1.3.1` markers remain in
+    `src/domain/model/` and the `PLACEHOLDER_BUDGET` in
+    `scripts/check-domain-placeholders.ts` is reduced accordingly.
 
 - [ ] 1.3.2. Implement the `ParameterPack` type and a default checked-in pack
   with all tunable constants.

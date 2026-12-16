@@ -411,18 +411,27 @@ application needs from infrastructure — not how that infrastructure works.
 
 ```typescript
 // src/domain/ports/game-state-repository.ts
-export interface GameStateRepository {
-  save(run: RunState): Promise<void>;
-  load(id: RunId): Promise<RunState | undefined>;
-  list(): Promise<readonly RunSummary[]>;
+export interface RunIndex {
+  readonly save: (run: RunState) => Promise<void>;
+  readonly load: (id: RunId) => Promise<RunState | undefined>;
+  readonly list: () => Promise<readonly RunSummary[]>;
 }
+
+// SnapshotStore covers point reads by [runId, tick]; EventLog covers the
+// append-only, ordered event stream. One adapter implements all three.
+export type GameStateRepository = RunIndex & SnapshotStore & EventLog;
 ```
+
+Members are property-style rather than methods so that
+`strictFunctionTypes` checks adapter parameters contravariantly, catching an
+adapter that narrows a port's parameter type.
 
 A port must:
 
 - Contain only types, interfaces, and type aliases.
 - Not import from `adapters/`, `application/`, or any browser API.
 - Use async return types only when the operation genuinely requires I/O.
+- Not import any third-party runtime package.
 
 ### Implementing an adapter
 
@@ -451,6 +460,21 @@ Every port must have an in-memory stub alongside the real adapter. Stubs are
 used in unit tests and in the self-play runner (which runs without a browser).
 
 Name the stub `<port-name>-stub.ts` and place it adjacent to the real adapter.
+
+### Placeholder types and the 1.3.x seam
+
+Aggregates that later roadmap tasks own do not exist yet, but the ports must
+name them. They live in `src/domain/model/placeholders.ts` as opaque nominal
+dead ends: no usable structure, so reading a field that does not exist is a
+compile error and a premature dependency becomes a greppable `as` cast rather
+than a silent break.
+
+Each placeholder carries a `@placeholder:<task id>` marker naming the roadmap
+task that replaces it. `bun run lint:domain-placeholders` validates the marker
+format, enforces a checked-in budget of markers, and bans `any` and `unknown`
+in the guarded subtree. The budget constant lives in
+`scripts/check-domain-placeholders.ts`, and a downstream task reduces it as it
+retires placeholders; real aggregates arrive with roadmap 1.3.1.
 
 ______________________________________________________________________
 

@@ -145,7 +145,7 @@ Stop and escalate when any of these is breached:
   model barrel. (red → green)
 - [x] M2. The six port interfaces + `Flushable` capability + ports barrel, with
   implementability, barrel, and strict-mode tests. (red → green)
-- [ ] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
+- [x] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
   update `docs/developers-guide.md` port conventions; confirm `docs/users-guide.md`
   needs no change. Add forward-reference to roadmap 1.3.1.
 - [ ] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalise plan
@@ -202,6 +202,40 @@ M2 evidence (2026-12-16):
   `scripts/domain-placeholder-rules.ts` (314 lines). The CLI is now 117 lines
   and re-exports the rules for its tests.
 
+M3 evidence (2026-12-16):
+
+- `docs/adr-002-...md` gained `## Resolved port-contract decisions` after the
+  existing sketch; the sketch itself is untouched, and the no-`Result`
+  divergence is called out as a divergence from it.
+- `docs/developers-guide.md` §"Defining a port" now shows the segregated
+  property-style `RunIndex` plus the intersection, with the
+  `strictFunctionTypes` rationale, and the "A port must" list gained the
+  no-third-party-runtime-import rule. A new
+  `### Placeholder types and the 1.3.x seam` subsection follows the in-memory
+  stubs subsection.
+- `docs/users-guide.md` confirmed unchanged: it is entirely player-facing and
+  names no port. Recorded in the Decision Log.
+- `docs/roadmap.md` item 1.3.1 gained the forward-reference requiring zero
+  `@placeholder:1.3.1` markers and a reduced `PLACEHOLDER_BUDGET`.
+
+M4 evidence (2026-12-16):
+
+- `bun ff` ran to completion with no `exited with code` failure: 163 unit tests
+  pass, the a11y suite passes 2/2, semgrep reports 0 findings, Biome is clean,
+  and `lint:imports` and `lint:domain-placeholders` both report 0 violations.
+  Log: `/tmp/ff-vibe-coder-1-2-2-define-driven-port-interfaces.out`.
+- E2E prerequisite on this Rocky host: `scripts/e2e.sh` dispatches to
+  `scripts/e2e-container.sh`, which needs a dev server already listening on
+  `http://localhost:5173` and does not start one. `bun ff` therefore fails at
+  `test:e2e` unless a server is running. With `bun run dev -- --port 5173`
+  running, the Playwright container passes.
+- `tokens/dist/` is gitignored build output. A fresh worktree has no
+  `tokens/dist/tokens.css`, and the Vite dev server then serves a
+  `vite-error-overlay` that fails the e2e a11y assertion. Running
+  `bun run tokens:build` first fixes it. This is environmental, not a
+  regression: the same failure reproduces on the unmodified base commit
+  `367f595` in a clean worktree.
+
 ## Surprises & discoveries
 
 - Observation: ADR-005 already fully specifies the `RandomSourceSnapshot`
@@ -218,6 +252,22 @@ M2 evidence (2026-12-16):
   §"Migration plan" item 3 lists "optimization reports".
   Impact: recorded as **deferred, not forgotten** (see Decision Log) so a
   later reader does not treat the boundary as incomplete.
+
+- Observation: the marker-honesty guard flagged the `@placeholder` word inside
+  its own documentation prose, because the marker scan is plain-text and not
+  comment-aware.
+  Evidence: M1 run of `bun run lint:domain-placeholders` reported
+  `src/domain/model/placeholders.ts:10:9 malformed placeholder marker`.
+  Impact: the prose was reworded rather than the guard loosened. Any future
+  prose that names the marker literal must be written without the colon form.
+
+- Observation: ADR numbers do not match the file names the plan cites. The
+  plan refers to "ADR-009 semantic audio" and "ADR-008 assets"; the actual
+  files are `adr-008-use-development-time-image-generation-with-asset-promotion.md`
+  and `adr-009-use-semantic-audio-events-for-reactive-sound.md`. The port
+  decisions are unaffected; only the citations in this plan are stale.
+  Evidence: `ls docs/adr-*`.
+  Impact: M3 cites ADRs by their real file names.
 
 ## Decision log
 
@@ -314,6 +364,12 @@ M2 evidence (2026-12-16):
   Rationale: self-play telemetry arrives in phase 5; scoping to six matches the
   roadmap. (Pandalump.)
   Date/Author: 2026-06-14.
+
+- Decision: `docs/users-guide.md` needs no change for this slice.
+  Rationale: it is entirely player-facing prose about the core loop, policies,
+  and starting ritual; it names no port, adapter, or interface, and this change
+  alters no player-visible behaviour.
+  Date/Author: 2026-12-16, implementation.
 
 - Decision: Cross-cutting UI requirements (i18n/translatable strings, card-model
   data, WCAG 2.2, Playwright + css-view validation) are **not applicable** to
