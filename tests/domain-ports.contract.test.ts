@@ -215,9 +215,11 @@ describe("GameStateRepository", () => {
       lastAppliedSequence: 5,
       state,
     });
-    // Sequences continue past the snapshot's cursor; sequence 1 is already
-    // folded into the snapshot and must not be replayed.
+    // Sequence 5 is already folded into the snapshot. It stays in the log so
+    // that a cursor off-by-one (replaying from `lastAppliedSequence` rather
+    // than after it) shows up as a duplicated event rather than passing.
     await repository.appendEvents([
+      { runId: id, tick: tickIndex(11), sequence: 5, event: {} as DomainEvent },
       { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
       { runId: id, tick: tickIndex(11), sequence: 7, event: {} as DomainEvent },
     ]);
@@ -237,6 +239,8 @@ describe("GameStateRepository", () => {
     const replayed = await repository.eventsSince(id, latest.lastAppliedSequence + 1);
     expect(replayed.map((entry) => entry.sequence)).toEqual([6, 7]);
 
+    // The inclusive-boundary check also proves sequence 5 is present but
+    // excluded by the derived cursor.
     const inclusive = await repository.eventsSince(id, 6);
     expect(inclusive.map((entry) => entry.sequence)).toEqual([6, 7]);
 

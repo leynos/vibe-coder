@@ -330,6 +330,16 @@ M4 evidence (2026-12-16):
      discovery suites moved to
      `tests/check-domain-placeholder-cli.test.ts`; both files are now under 400.
   6. (Same as 3; the review listed it once with a line range.)
+- CodeRabbit round 6 (3 findings, all reproduced, all fixed):
+  1. A parenthesised callee, `(require)("x")`, bypassed loader detection. The
+     check now unwraps `ParenthesizedExpression`.
+  2. Loader detection was receiver-blind, so an ordinary `rules.require(true)`
+     was wrongly flagged. Only `require` on `import.meta`, `module`,
+     `globalThis`, or `global` now counts. `import.meta` is a `MetaProperty`
+     node rather than a property chain, which the receiver test had to handle.
+  3. The replay fixture held no already-applied event, so replaying from
+     `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
+     Sequence 5 is now in the log; the off-by-one was confirmed to fail.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running

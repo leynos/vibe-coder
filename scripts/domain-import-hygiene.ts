@@ -196,13 +196,21 @@ function describeImportViolation(
 /**
  * Return true for the callees that load a module at runtime.
  *
+ * The `require` property is only a loader on a receiver that owns one:
+ * `import.meta`, `module`, or the global object. Matching the bare property
+ * name would reject an ordinary `rules.require(value)` call, and ignoring the
+ * receiver would open a bypass. Parenthesised callees are unwrapped first,
+ * because `(require)("x")` is the same call.
+ *
  * @example
  * ```ts
- * // import("./x")          -> true
- * // require("./x")         -> true
- * // import.meta.require("./x")      -> true
- * // import.meta["require"]("./x")   -> true
- * // other("./x")                    -> false
+ * // import("./x")                    -> true
+ * // require("./x")                   -> true
+ * // import.meta.require("./x")       -> true
+ * // import.meta["require"]("./x")    -> true
+ * // module.require("./x")            -> true
+ * // rules.require(true)              -> false
+ * // (require)("./x")                 -> true  (parentheses unwrapped)
  * ```
  */
 function isRuntimeLoader(expression: ts.Expression): boolean {
@@ -210,21 +218,54 @@ function isRuntimeLoader(expression: ts.Expression): boolean {
     return true;
   }
 
+  if (ts.isParenthesizedExpression(expression)) {
+    return isRuntimeLoader(expression.expression);
+  }
+
   if (ts.isIdentifier(expression)) {
     return expression.text === "require";
   }
 
   if (ts.isPropertyAccessExpression(expression)) {
-    return expression.name.text === "require";
+    return isRequireOnLoaderReceiver(expression.expression, expression.name.text);
   }
 
   // `import.meta["require"](...)` is the same loader as the dotted form.
   if (ts.isElementAccessExpression(expression)) {
     const key = expression.argumentExpression;
-    return ts.isStringLiteralLike(key) && key.text === "require";
+    return (
+      ts.isStringLiteralLike(key) && isRequireOnLoaderReceiver(expression.expression, key.text)
+    );
   }
 
   return false;
+}
+
+/** Names of the receivers that own a module-loading `require`. */
+const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "global"]);
+
+/** Return true when `receiver.<name>` names a module loader. */
+function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boolean {
+  return name === "require" && LOADER_RECEIVER_NAMES.has(expressionText(receiver));
+}
+
+/** Return the dotted name of a simple property-access chain, or the empty string. */
+function expressionText(expression: ts.Expression): string {
+  if (ts.isIdentifier(expression)) {
+    return expression.text;
+  }
+
+  // `import.meta` is a MetaProperty node, not a property-access chain.
+  if (ts.isMetaProperty(expression)) {
+    return `${expression.keywordToken === ts.SyntaxKind.ImportKeyword ? "import" : "new"}.${expression.name.text}`;
+  }
+
+  if (ts.isPropertyAccessExpression(expression)) {
+    const owner = expressionText(expression.expression);
+    return owner === "" ? "" : `${owner}.${expression.name.text}`;
+  }
+
+  return "";
 }
 
 /** Return true when a repository path is the domain root or lives beneath it. */

@@ -268,6 +268,36 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     expect(messages[0]).toContain("pure-rand");
   });
 
+  it("rejects a parenthesised require() call", () => {
+    const messages = messagesFor('export const d = (require)("dexie");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("dexie");
+  });
+
+  it("rejects a parenthesised import.meta.require() call", () => {
+    const messages = messagesFor('export const d = (import.meta.require)("dexie");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("dexie");
+  });
+
+  it("rejects a module.require() call", () => {
+    const messages = messagesFor('export const d = module.require("dexie");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("dexie");
+  });
+
+  it("accepts an ordinary method that happens to be named require", () => {
+    const messages = messagesFor(
+      "const rules = { require: (v: boolean) => v };\nexport const d = rules.require(true);",
+      0,
+    );
+
+    expect(messages).toHaveLength(0);
+  });
+
   it("rejects an import.meta.require() call", () => {
     const messages = messagesFor('export const d = import.meta.require("pure-rand");', 0);
 
