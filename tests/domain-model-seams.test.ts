@@ -8,34 +8,37 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { AudioEvent, AudioEventTag } from "@domain/model/audio-event";
+// The seam types are imported through the barrel, so a missing or broken
+// re-export fails this file rather than passing silently.
+import type {
+  AssetId,
+  AudioEvent,
+  AudioEventTag,
+  Brand,
+  DomainEvent,
+  IsoTimestamp,
+  LoadedAsset,
+  MonotonicMillis,
+  RandomSourceSnapshot,
+  RunId,
+  RunState,
+  RunSummary,
+  Seed,
+  StageId,
+  SubstreamLabel,
+  TelemetryEvent,
+  TickIndex,
+} from "@domain/model";
 import {
-  type AssetId,
   assetId,
-  type Brand,
-  type IsoTimestamp,
   isoTimestamp,
-  type MonotonicMillis,
   monotonicMillis,
-  type RunId,
   runId,
-  type Seed,
-  type StageId,
-  type SubstreamLabel,
   seed,
   stageId,
   substreamLabel,
-  type TickIndex,
   tickIndex,
 } from "@domain/model/branded";
-import type {
-  DomainEvent,
-  LoadedAsset,
-  RunState,
-  RunSummary,
-  TelemetryEvent,
-} from "@domain/model/placeholders";
-import type { RandomSourceSnapshot } from "@domain/model/random-source-snapshot";
 
 describe("branded primitives", () => {
   it("constructs each brand through its constructor", () => {
@@ -77,13 +80,22 @@ describe("opaque placeholders", () => {
     expect(illegal).toBeDefined();
   });
 
-  it("exposes only the placeholder marker as a readable field", () => {
-    // The marker is a string literal, so it is readable — that is what makes a
-    // placeholder greppable. Any *other* field read is a compile error; see the
-    // compile-only block at the bottom of this file.
-    const marker: keyof RunState = "__placeholder";
+  it("cannot be constructed even with the correctly spelled marker key", () => {
+    const forged = {
+      // @ts-expect-error: the marker key is an unexported unique symbol, so an
+      // object literal cannot satisfy it however it is spelled.
+      __placeholder: "RunState@1.3.1",
+    } satisfies RunState;
 
-    expect(marker).toBe("__placeholder");
+    expect(forged).toBeDefined();
+  });
+
+  it("names no readable field at all", () => {
+    // The only key is an unexported `unique symbol`, so `keyof` is not even a
+    // string. Nothing a consumer can write can reach a field of a placeholder.
+    const noStringKeys: Extract<keyof RunState, string> extends never ? true : false = true;
+
+    expect(noStringKeys).toBe(true);
   });
 });
 

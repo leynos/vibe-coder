@@ -133,7 +133,7 @@ from it, that divergence is called out explicitly.
   `type GameStateRepository = RunIndex & SnapshotStore & EventLog`. One Dexie
   adapter can implement all three.
 - `RandomSource` is a pure, immutable port whose draws return `[value, next]`.
-  The serialisable `RandomSourceSnapshot` value lives in the model and is what
+  The serializable `RandomSourceSnapshot` value lives in the model and is what
   the pure tick consumes. Its shape is inspired by `pure-rand`, but it binds to
   sfc32 and imports nothing.
 - `RandomSource.fork` takes a branded `SubstreamLabel` rather than a raw
@@ -150,7 +150,7 @@ from it, that divergence is called out explicitly.
 - There is no `Result<T, E>` at the port layer, a deliberate divergence from the
   sketch above: `undefined` means absence and a rejected `Promise` means I/O
   failure; error policy belongs to the application layer.
-- The seventh outbound seam shown in the HLD (the self-play optimisation/report
+- The seventh outbound seam shown in the HLD (the self-play optimization/report
   sink) is deferred, not forgotten: roadmap item 1.2.2 scopes to six ports, and
   self-play telemetry arrives in phase 5.
 - Enforcement: `bun run lint:imports` checks layer direction, Biome

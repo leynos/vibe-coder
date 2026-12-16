@@ -183,7 +183,7 @@ describe("RandomSource", () => {
     expect(next.snapshot().state).toEqual([2, 2, 3, 4]);
   });
 
-  it("serialises to an ADR-005 snapshot", () => {
+  it("serializes to an ADR-005 snapshot", () => {
     const snapshot: RandomSourceSnapshot = fakeRandomSource([1, 2, 3, 4]).snapshot();
 
     expect(snapshot.name).toBe("sfc32");

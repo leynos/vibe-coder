@@ -1,5 +1,5 @@
 /**
- * @file Serialisable snapshot of the deterministic random source.
+ * @file Serializable snapshot of the deterministic random source.
  *
  * The pure simulation tick consumes this *value*, never the `RandomSource`
  * port, so replay and self-play need no live generator. ADR-005
@@ -18,7 +18,7 @@
  * ```
  */
 
-/** Serialisable sfc32 state plus PRNG identity (ADR-005). */
+/** Serializable sfc32 state plus PRNG identity (ADR-005). */
 export type RandomSourceSnapshot = {
   /** Algorithm name, pinned as a stable string. */
   readonly name: "sfc32";

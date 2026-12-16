@@ -35,8 +35,15 @@ export interface DomainPlaceholderViolation {
 /** Repository-relative roots guarded by this check. */
 export const GUARDED_ROOTS = ["src/domain/model", "src/domain/ports"] as const;
 
-/** Marker form required by the guard: `@placeholder:<dotted task id>`. */
-const VALID_MARKER = /@placeholder:\d+(?:\.\d+)+/g;
+/**
+ * Marker form required by the guard: `@placeholder:<dotted task id>`.
+ *
+ * The trailing lookahead is what makes "valid" mean *complete*. Without it the
+ * pattern would match the numeric prefix of `@placeholder:1.3.1abc` or
+ * `@placeholder:1.3.`, count it as a valid marker, and hide the malformed text
+ * from the malformed-marker scan.
+ */
+const VALID_MARKER = /@placeholder:\d+(?:\.\d+)+(?![\w.-])/g;
 
 /** The prefix that must always be followed by a dotted task id. */
 const MARKER_PREFIX = "@placeholder";
@@ -130,6 +137,12 @@ export function findDomainPlaceholderViolations(
  * @param source - Parsed source file used for line/column lookup.
  * @param recordCount - Callback receiving the number of valid markers found.
  * @returns One violation per malformed marker occurrence.
+ *
+ * @example
+ * ```ts
+ * // "/** @placeholder:1.3.1 *​/" records count 1 and returns no violation.
+ * // "/** @placeholder:soon *​/" records count 0 and returns one violation.
+ * ```
  */
 function findMarkerViolations(
   file: SourceFileInput,
@@ -172,7 +185,17 @@ function findMarkerViolations(
   return violations;
 }
 
-/** Report each `any` or `unknown` type keyword inside a guarded file. */
+/**
+ * Report each `any` or `unknown` type keyword inside a guarded file.
+ *
+ * @returns One violation per keyword occurrence.
+ *
+ * @example
+ * ```ts
+ * // "export type X = unknown;"                -> one violation
+ * // "export type X = { readonly a: string };" -> no violation
+ * ```
+ */
 function findForbiddenTypeViolations(
   file: SourceFileInput,
   source: ts.SourceFile,
@@ -202,7 +225,16 @@ function findForbiddenTypeViolations(
  * Report imports and re-exports that break the domain seam.
  *
  * A guarded file may only use type-only imports whose specifier is relative
- * (and stays inside `src/domain/`) or rooted at `@domain`.
+ * (and stays inside `src/domain/`) or rooted at `@domain`. Import-type
+ * expressions (`typeof import("x")`) are checked too: they are type-position
+ * imports, so they are type-only by construction, but the specifier itself must
+ * still be a domain path.
+ *
+ * @example
+ * ```ts
+ * // export type X = typeof import("pure-rand");  -> violation
+ * // export type X = typeof import("@domain/model/branded"); -> accepted
+ * ```
  */
 function findImportHygieneViolations(
   file: SourceFileInput,
@@ -210,17 +242,26 @@ function findImportHygieneViolations(
 ): DomainPlaceholderViolation[] {
   const violations: DomainPlaceholderViolation[] = [];
 
+  const record = (node: ts.Node, importPath: string, isTypeOnly: boolean): void => {
+    const message = describeImportViolation(file.path, importPath, isTypeOnly);
+    if (message !== null) {
+      const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      violations.push({ path: file.path, line: line + 1, column: character + 1, message });
+    }
+  };
+
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       const specifier = node.moduleSpecifier;
-      const importPath = specifier && ts.isStringLiteral(specifier) ? specifier.text : undefined;
+      if (specifier && ts.isStringLiteral(specifier)) {
+        record(node, specifier.text, isTypeOnlyStatement(node));
+      }
+    }
 
-      if (importPath !== undefined) {
-        const message = describeImportViolation(file.path, importPath, isTypeOnlyStatement(node));
-        if (message !== null) {
-          const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-          violations.push({ path: file.path, line: line + 1, column: character + 1, message });
-        }
+    if (ts.isImportTypeNode(node)) {
+      const literal = node.argument;
+      if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
+        record(node, literal.literal.text, true);
       }
     }
 
@@ -231,7 +272,18 @@ function findImportHygieneViolations(
   return violations;
 }
 
-/** Return true when an import or export clause carries only types. */
+/**
+ * Return true when an import or export clause carries only types.
+ *
+ * @example
+ * ```ts
+ * // import type { A } from "./x";      -> true
+ * // import { type A } from "./x";      -> true  (all named bindings type-only)
+ * // import { A } from "./x";           -> false
+ * // export type { A } from "./x";      -> true
+ * // export { A } from "./x";           -> false
+ * ```
+ */
 function isTypeOnlyStatement(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
   if (ts.isImportDeclaration(node)) {
     return isTypeOnlyImport(node);
@@ -247,17 +299,37 @@ function isTypeOnlyStatement(node: ts.ImportDeclaration | ts.ExportDeclaration):
     : false;
 }
 
-/** Return true when an import declaration binds types only. */
+/**
+ * Return true when an import declaration binds types only.
+ *
+ * A default binding (`clause.name`) is a runtime value even when every named
+ * binding is type-only, so it has to be checked separately.
+ *
+ * @example
+ * ```ts
+ * // import type { Foo } from "./x";        -> true
+ * // import Default, { type Foo } from "./x"; -> false
+ * // import "./side-effect";                 -> false
+ * ```
+ */
 function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
   const clause = node.importClause;
-  if (clause === undefined || clause.isTypeOnly) {
+  if (clause === undefined) {
     // A side-effect import (`import "x";`) carries no bindings and is a value import.
-    return clause !== undefined;
+    return false;
+  }
+
+  if (clause.isTypeOnly) {
+    return true;
+  }
+
+  // A default binding is a value binding, regardless of the named bindings.
+  if (clause.name !== undefined) {
+    return false;
   }
 
   const bindings = clause.namedBindings;
   if (bindings === undefined) {
-    // A default import is a value binding.
     return false;
   }
 

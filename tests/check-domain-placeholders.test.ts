@@ -151,6 +151,24 @@ describe("findDomainPlaceholderViolations — marker honesty", () => {
 
     expect(violations).toHaveLength(0);
   });
+
+  const malformedTrailing = [
+    ["a trailing word", "@placeholder:1.3.1abc"],
+    ["a trailing hyphen", "@placeholder:1.3.1-foo"],
+    ["a trailing full stop", "@placeholder:1.3."],
+    ["a trailing underscore", "@placeholder:1.3.1_x"],
+  ] as const;
+
+  for (const [description, marker] of malformedTrailing) {
+    it(`rejects a marker followed by ${description}`, () => {
+      const messages = messagesFor(`/** ${marker} */\nexport type RunState = {};`, 0);
+
+      // Without an end boundary the pattern would match the numeric prefix and
+      // count the malformed marker as valid, so the count assertion alone would
+      // hide the defect.
+      expect(messages.some((message) => message.includes("@placeholder"))).toBe(true);
+    });
+  }
 });
 
 describe("findDomainPlaceholderViolations — import hygiene", () => {
@@ -173,6 +191,29 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
 
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("type-only");
+  });
+
+  it("rejects an import-type expression", () => {
+    const messages = messagesFor('export type External = typeof import("pure-rand");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("pure-rand");
+  });
+
+  it("rejects a default value import even when named bindings are type-only", () => {
+    const messages = messagesFor(
+      'import Default, { type Foo } from "@domain/model/placeholders";',
+      0,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("accepts an inline type-only default import", () => {
+    expect(
+      messagesFor('import type Default, { Foo } from "@domain/model/placeholders";', 0),
+    ).toHaveLength(0);
   });
 
   it("rejects a value re-export", () => {

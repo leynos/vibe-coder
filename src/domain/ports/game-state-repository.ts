@@ -22,8 +22,15 @@
  * ```ts
  * await repository.putSnapshot(snapshot);
  * await repository.appendEvents(entries);
+ *
  * const latest = await repository.latestSnapshot(runId);
- * const tail = await repository.eventsSince(runId, latest.sequence);
+ * if (latest === undefined) {
+ *   return; // Nothing persisted yet, so there is no history to replay.
+ * }
+ *
+ * // The cursor is the last sequence this caller persisted, which the contract
+ * // keeps outside the snapshot: snapshots are keyed by tick, not by sequence.
+ * const tail = await repository.eventsSince(runId, lastPersistedSequence);
  * ```
  */
 

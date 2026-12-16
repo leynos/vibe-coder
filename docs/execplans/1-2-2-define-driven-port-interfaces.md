@@ -60,7 +60,7 @@ Hard invariants. Violation requires escalation, not a workaround.
   shape only; it must never be imported into domain code (ADR-005
   §"Property-test separation").
 - **Determinism contracts hold.** `RandomSource` must be a pure, immutable,
-  snapshot-serialisable contract consistent with the accepted sfc32 PRNG
+  snapshot-serializable contract consistent with the accepted sfc32 PRNG
   (ADR-005). `Clock` must not be reachable from the pure tick.
 - **Roadmap placement is fixed.** All six interfaces live in
   `src/domain/ports/`, one file per port, per the explicit roadmap 1.2.2
@@ -148,7 +148,7 @@ Stop and escalate when any of these is breached:
 - [x] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
   update `docs/developers-guide.md` port conventions; confirm `docs/users-guide.md`
   needs no change. Add forward-reference to roadmap 1.3.1.
-- [ ] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalise plan
+- [ ] M4. Full `bun ff` green; `coderabbit review --agent` clean; finalize plan
   status and outcomes.
 
 (Timestamps to be filled in during execution.)
@@ -229,6 +229,30 @@ M4 evidence (2026-12-16):
   `http://localhost:5173` and does not start one. `bun ff` therefore fails at
   `test:e2e` unless a server is running. With `bun run dev -- --port 5173`
   running, the Playwright container passes.
+- CodeRabbit CLI review (9 findings, all verified against the code before
+  acting; all valid, all fixed):
+  1. `import-type` expressions (`typeof import("pure-rand")`) bypassed the
+     import-hygiene rule. The visitor now also inspects `ImportTypeNode`.
+  2. A default value import with type-only named bindings was treated as
+     type-only. `isTypeOnlyImport` now checks `clause.name`.
+  3. `VALID_MARKER` had no end boundary, so `@placeholder:1.3.1abc` matched its
+     numeric prefix and was counted as valid. Added a `(?![\w.-])` lookahead.
+  4. The placeholder header over-claimed: `{ __placeholder: "RunState@1.3.1" }`
+     did compile. The marker key is now an unexported `unique symbol`, so no
+     external object literal can forge a placeholder. The `keyof` assertion was
+     replaced by a compile-fail literal test and a "no string keys" check.
+  5. `game-state-repository.ts`'s example called `latest.sequence`, a field the
+     contract does not have. The example now handles `undefined` and sources the
+     cursor from the caller.
+  6. `tests/domain-model-seams.test.ts` imported leaf modules, so a dropped
+     barrel export went unnoticed. Seam types are now imported from
+     `@domain/model`; removing the `RunState` re-export was confirmed to break
+     the typecheck.
+  7-8. Oxford spelling (`-ise` to `-ize`) in the ADR, the plan, and two port
+     comments.
+  9. Missing `@example` blocks on the rule helpers, against the project's
+     documentation convention.
+- Verified-and-rejected: none. Every finding reproduced against the code.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running
@@ -246,9 +270,9 @@ M4 evidence (2026-12-16):
   HLD §"Browser implementation".
   Impact: smaller placeholder surface than first assumed; lower churn into
   1.3.1.
-- Observation: the HLD/ADR-002 list a *seventh* outbound seam (an optimisation /
+- Observation: the HLD/ADR-002 list a *seventh* outbound seam (an optimization /
   report sink for self-play). Task 1.2.2 deliberately scopes to six.
-  Evidence: HLD §"Module layout" mentions optimisation reports; ADR-002
+  Evidence: HLD §"Module layout" mentions optimization reports; ADR-002
   §"Migration plan" item 3 lists "optimization reports".
   Impact: recorded as **deferred, not forgotten** (see Decision Log) so a
   later reader does not treat the boundary as incomplete.
@@ -286,7 +310,7 @@ M4 evidence (2026-12-16):
   **fully now**; only the 1.3.1 aggregates are placeholders.
   Rationale: ADR-002/004/005/009 already paid the design cost for the seams;
   defining them minimally would force re-opening ports as each adapter lands.
-  "ADR-complete seams, opaque aggregates" minimises total churn across
+  "ADR-complete seams, opaque aggregates" minimizes total churn across
   1.2.2 → 1.3.1 → 1.3.3 → 1.4.x. (Wafflecat.)
   Date/Author: 2026-06-14.
 
@@ -307,7 +331,7 @@ M4 evidence (2026-12-16):
   Date/Author: 2026-06-14.
 
 - Decision: `RandomSource` is a pure, immutable port whose methods return
-  `[value, nextRandomSource]`; the serialisable `RandomSourceSnapshot` value
+  `[value, nextRandomSource]`; the serializable `RandomSourceSnapshot` value
   (consumed by the pure tick) lives in `domain/model`. Seeding/rehydration is an
   adapter concern (1.3.3). The RNG shape is *inspired by* `pure-rand` but binds
   to the accepted sfc32 contract and imports nothing.
@@ -359,7 +383,7 @@ M4 evidence (2026-12-16):
   dependency-free is the point of the hexagon. (Pandalump, Telefono, Wafflecat.)
   Date/Author: 2026-06-14.
 
-- Decision: The seventh outbound seam (self-play optimisation/report sink) is
+- Decision: The seventh outbound seam (self-play optimization/report sink) is
   **deferred**, not part of 1.2.2, and recorded as such.
   Rationale: self-play telemetry arrives in phase 5; scoping to six matches the
   roadmap. (Pandalump.)
@@ -485,7 +509,7 @@ export const substreamLabel = (value: string): SubstreamLabel => value as Substr
 `src/domain/model/random-source-snapshot.ts` — fully specified now (ADR-005):
 
 ```typescript
-/** Serialisable sfc32 state plus PRNG identity (ADR-005). */
+/** Serializable sfc32 state plus PRNG identity (ADR-005). */
 export type RandomSourceSnapshot = {
   readonly name: "sfc32";
   readonly variant: "bryc-2022";
@@ -582,7 +606,7 @@ export interface RandomSource {
    * deterministically (ADR-005 §"Substream derivation").
    */
   readonly fork: (label: SubstreamLabel) => RandomSource;
-  /** Serialise the current state for persistence/replay. */
+  /** Serialize the current state for persistence/replay. */
   readonly snapshot: () => RandomSourceSnapshot;
 }
 ```
@@ -700,7 +724,7 @@ re-exports of all six ports, the repository sub-interfaces and key/entry types,
 and `Flushable`.
 
 (Note: the exact import specifiers above — e.g. `@domain/model/...` for the
-asset types — are finalised during implementation to match where each type
+asset types — are finalized during implementation to match where each type
 lands; the rule is fixed: ports import value/seam types from `@domain/model`,
 never the reverse.)
 
@@ -793,7 +817,7 @@ Stage A is understanding (done in this draft). Stages B–D are executed
 4. Add a forward-reference to `docs/roadmap.md` item 1.3.1: a success criterion
    "zero `@placeholder:1.3.1` markers remain in `src/domain/model/`".
 
-### M4 — Full gate, review, finalise
+### M4 — Full gate, review, finalize
 
 1. Run `bun ff` via `tee` to `/tmp/ff-vibe-coder-<branch>.out`; resolve every
    error/failure/violation. This includes `bun test:a11y` and `bun test:e2e`
@@ -859,7 +883,7 @@ Quality criteria for "done":
 - CodeRabbit: `coderabbit review --agent` reports no outstanding concern.
 
 Not applicable to this slice (recorded in the Decision Log): translatable
-strings / localisation, card-model data, WCAG 2.2 markup, and Playwright +
+strings / localization, card-model data, WCAG 2.2 markup, and Playwright +
 css-view visual validation — there is no DOM or user-visible string in a
 types-only change. The a11y suite within `bun ff` must still pass to prove no
 regression.

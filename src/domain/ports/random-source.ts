@@ -36,6 +36,6 @@ export interface RandomSource {
    * its own stream cannot accidentally share one with another feature.
    */
   readonly fork: (label: SubstreamLabel) => RandomSource;
-  /** Serialise the current state for persistence and replay. */
+  /** Serialize the current state for persistence and replay. */
   readonly snapshot: () => RandomSourceSnapshot;
 }
