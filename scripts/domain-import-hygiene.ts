@@ -39,8 +39,64 @@ interface ImportSpecifier {
   readonly sourcePath: string;
 }
 
+/**
+ * The module specifier under inspection, as written in the source.
+ *
+ * @example
+ * ```ts
+ * moduleSpecifier("pure-rand"); // a ModuleSpecifier value
+ * ```
+ */
+class ModuleSpecifier {
+  /**
+   * @param value - The raw specifier text, such as `"@domain/model"`.
+   */
+  constructor(readonly value: string) {}
+
+  /**
+   * Return true when this specifier targets the domain by alias or path.
+   *
+   * @example
+   * ```ts
+   * moduleSpecifier("@domain/model").startsWith("@domain/"); // true
+   * ```
+   */
+  isAlias(): boolean {
+    return this.value.startsWith("@domain/") || this.value === "@domain";
+  }
+
+  /**
+   * Return true when this is a relative specifier.
+   *
+   * @example
+   * ```ts
+   * moduleSpecifier("../model").isRelative(); // true
+   * ```
+   */
+  isRelative(): boolean {
+    return this.value.startsWith(".");
+  }
+
+  /**
+   * Return the part after `@domain/`, or the whole value when unaliased.
+   *
+   * @example
+   * ```ts
+   * moduleSpecifier("@domain/model").aliasRemainder(); // "model"
+   * ```
+   */
+  aliasRemainder(): string {
+    return this.value === "@domain" ? "" : this.value.slice("@domain/".length);
+  }
+}
+
+/** Build a {@link ModuleSpecifier}. */
+function moduleSpecifier(value: string): ModuleSpecifier {
+  return new ModuleSpecifier(value);
+}
+
 /** Records a violation for one specifier, classified by type-onlyness. */
-type RecordImport = (node: ts.Node, importPath: string, isTypeOnly: boolean) => void;
+type RecordImport = (node: ts.Node, specifier: ModuleSpecifier, isTypeOnly: boolean) => void;
 
 /** Records a violation at a node with a fixed message. */
 type RecordDirect = (node: ts.Node, message: string) => void;
@@ -76,8 +132,8 @@ export function findImportHygieneViolations(
 ): DomainPlaceholderViolation[] {
   const violations: DomainPlaceholderViolation[] = [];
 
-  const record = (node: ts.Node, importPath: string, isTypeOnly: boolean): void => {
-    const message = describeImportViolation(specifier, importPath, isTypeOnly);
+  const record = (node: ts.Node, specifierValue: ModuleSpecifier, isTypeOnly: boolean): void => {
+    const message = describeImportViolation(specifier, specifierValue, isTypeOnly);
     if (message !== null) {
       const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
       violations.push({ path: file.path, line: line + 1, column: character + 1, message });
@@ -143,7 +199,7 @@ function inspectStaticDeclaration(node: ts.Node, rules: Rules): void {
     return;
   }
 
-  record(node, specifier.text, isTypeOnlyStatement(node));
+  record(node, moduleSpecifier(specifier.text), isTypeOnlyStatement(node));
 }
 
 /** Record a bad `typeof import("x")` type expression with a literal specifier. */
@@ -155,7 +211,7 @@ function inspectImportType(node: ts.Node, rules: Rules): void {
 
   const literal = node.argument;
   if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
-    record(node, literal.literal.text, true);
+    record(node, moduleSpecifier(literal.literal.text), true);
   }
 }
 
@@ -176,7 +232,7 @@ function inspectImportEquals(node: ts.Node, rules: Rules): void {
   // does not, and the node type does not distinguish them.
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- external reference may lack an expression
   if (expression !== undefined && ts.isStringLiteral(expression)) {
-    record(node, expression.text, node.isTypeOnly);
+    record(node, moduleSpecifier(expression.text), node.isTypeOnly);
   }
 }
 
@@ -264,30 +320,31 @@ function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
  */
 function describeImportViolation(
   specifier: ImportSpecifier,
-  importPath: string,
+  importPath: ModuleSpecifier,
   isTypeOnly: boolean,
 ): string | null {
   if (!isTypeOnly) {
-    return `uses a value import of "${importPath}"; guarded domain files must use type-only imports ("import type" / "export type")`;
+    return `uses a value import of "${importPath.value}"; guarded domain files must use type-only imports ("import type" / "export type")`;
   }
 
-  const outsideDomain = `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
+  const outsideDomain = `imports "${importPath.value}" outside src/domain; domain ports and model must not reach into another layer`;
 
-  if (importPath.startsWith("@domain/") || importPath === "@domain") {
+  if (importPath.isAlias()) {
     // The alias maps onto `src/domain`, but the captured part may still
     // traverse out (`@domain/../../scripts/x`), so the same containment check
     // applies as for a relative import.
-    const remainder = importPath === "@domain" ? "" : importPath.slice("@domain/".length);
-    const aliasTarget = posix.normalize(posix.join("src/domain", remainder));
+    const aliasTarget = posix.normalize(posix.join("src/domain", importPath.aliasRemainder()));
     return repoPath(aliasTarget).isInsideDomain() ? null : outsideDomain;
   }
 
-  if (importPath.startsWith(".")) {
-    const resolved = posix.normalize(posix.join(posix.dirname(specifier.sourcePath), importPath));
+  if (importPath.isRelative()) {
+    const resolved = posix.normalize(
+      posix.join(posix.dirname(specifier.sourcePath), importPath.value),
+    );
     return repoPath(resolved).isInsideDomain() ? null : outsideDomain;
   }
 
-  return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
+  return `imports third-party package "${importPath.value}"; domain model and port files must not import runtime packages`;
 }
 
 /**
