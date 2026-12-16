@@ -251,6 +251,11 @@ function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boole
 
 /** Return the dotted name of a simple property-access chain, or the empty string. */
 function expressionText(expression: ts.Expression): string {
+  // `(import.meta).require(…)` is the same receiver as the bare form.
+  if (ts.isParenthesizedExpression(expression)) {
+    return expressionText(expression.expression);
+  }
+
   if (ts.isIdentifier(expression)) {
     return expression.text;
   }

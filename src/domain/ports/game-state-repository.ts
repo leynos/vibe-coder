@@ -20,8 +20,10 @@
  *
  * @example
  * ```ts
- * await repository.putSnapshot(snapshot);
+ * // Append first: a crash between the two writes must never leave a snapshot
+ * // whose `lastAppliedSequence` names an event that was never persisted.
  * await repository.appendEvents(entries);
+ * await repository.putSnapshot(snapshot);
  *
  * const latest = await repository.latestSnapshot(runId);
  * if (latest === undefined) {

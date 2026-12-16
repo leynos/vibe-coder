@@ -289,7 +289,7 @@ M4 evidence (2026-12-16):
   5. `domain-placeholder-rules.ts` had grown to 421 lines. Import hygiene moved
      to `scripts/domain-import-hygiene.ts`, and the shared finding type to
      `scripts/placeholder-violation.ts`; every module is now under 200 lines.
-  6. The plan had an unwrapped architecture bullet and an `7-8.` list item that
+  6. The plan had an unwrapped architecture bullet and a `7-8.` list item that
      is not valid ordered-list syntax.
 - `src/domain/ports/game-state-repository.ts` contract change is a deliberate
   widening of the seam before any adapter exists. Recorded in the Decision Log.
@@ -317,7 +317,7 @@ M4 evidence (2026-12-16):
   1. `import.meta["require"]("x")` reached the final `false` branch, so the
      element-access form of the same loader was missed.
   2. The plan's own target-state examples still showed the old, constructable
-     `__placeholder` string key and an `RunSnapshot` without
+     `__placeholder` string key and a `RunSnapshot` without
      `lastAppliedSequence`; both were brought in line with the implementation.
   3. The constructor tests compared `seed(42)` with a second `seed(42)` call,
      which passes for a constructor returning a constant. Each now unwraps the
@@ -331,7 +331,7 @@ M4 evidence (2026-12-16):
      `tests/check-domain-placeholder-cli.test.ts`; both files are now under 400.
   6. (Same as 3; the review listed it once with a line range.)
 - CodeRabbit round 6 (3 findings, all reproduced, all fixed):
-  1. A parenthesised callee, `(require)("x")`, bypassed loader detection. The
+  1. A parenthesized callee, `(require)("x")`, bypassed loader detection. The
      check now unwraps `ParenthesizedExpression`.
   2. Loader detection was receiver-blind, so an ordinary `rules.require(true)`
      was wrongly flagged. Only `require` on `import.meta`, `module`,
@@ -340,6 +340,20 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 7 (6 findings, all reproduced, all fixed):
+  1. A parenthesized *receiver*, `(import.meta).require("x")`, still bypassed
+     detection; `expressionText` now unwraps `ParenthesizedExpression`.
+  2. The plan's module example appended events *after* writing the snapshot, so
+     a failure between the two could leave a durable cursor naming an event
+     that was never stored. The example now appends first.
+  3. `Flushable` presented `pagehide` as a reliable drain. It is now documented
+     as best-effort, with `visibilitychange` as the real flush point, because a
+     terminating document may discard pending asynchronous work.
+  4-5. Article and spelling corrections in the plan (`a RunSnapshot`,
+     `parenthesized`, `Non-negotiable`).
+  6. The guard test file had grown past 400 lines again. The repeated
+     rejection and acceptance cases are now tables; the file is 376 lines with
+     no loss of coverage.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running

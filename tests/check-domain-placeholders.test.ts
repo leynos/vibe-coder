@@ -59,36 +59,31 @@ function messagesFor(
 }
 
 describe("findDomainPlaceholderViolations — permissive types", () => {
-  it("rejects an unknown type alias", () => {
-    const messages = messagesFor("export type RunState = unknown;", 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('"unknown"');
-  });
-
-  it("rejects an any type alias", () => {
-    const messages = messagesFor("export type RunSummary = any;", 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('"any"');
-  });
-
-  it("rejects a bare Record<string, unknown>", () => {
-    const messages = messagesFor("export type TelemetryEvent = Record<string, unknown>;", 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('"unknown"');
-  });
-
-  it("rejects an unknown nested inside an otherwise valid alias", () => {
-    const messages = messagesFor(
+  // Each case is a distinct way a permissive alias can hide, all with the same
+  // assertion shape: one violation naming the offending keyword.
+  const permissiveCases = [
+    ["an unknown type alias", "export type RunState = unknown;", '"unknown"'],
+    ["an any type alias", "export type RunSummary = any;", '"any"'],
+    [
+      "a bare Record<string, unknown>",
+      "export type TelemetryEvent = Record<string, unknown>;",
+      '"unknown"',
+    ],
+    [
+      "an unknown nested inside an otherwise valid alias",
       "export type Snapshot = { readonly state: readonly unknown[] };",
-      0,
-    );
+      '"unknown"',
+    ],
+  ] as const;
 
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('"unknown"');
-  });
+  for (const [description, sourceText, expected] of permissiveCases) {
+    it(`rejects ${description}`, () => {
+      const messages = messagesFor(sourceText, 0);
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(expected);
+    });
+  }
 
   it("accepts an opaque placeholder with a string-literal brand", () => {
     expect(
@@ -171,123 +166,99 @@ describe("findDomainPlaceholderViolations — marker honesty", () => {
 });
 
 describe("findDomainPlaceholderViolations — import hygiene", () => {
-  it("rejects a third-party type import", () => {
-    const messages = messagesFor('import type { RandomGenerator } from "pure-rand";', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("pure-rand");
-  });
-
-  it("rejects a node builtin import", () => {
-    const messages = messagesFor('import type { PathLike } from "node:fs";', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("node:fs");
-  });
-
-  it("rejects a value import even from the domain", () => {
-    const messages = messagesFor('import { runId } from "@domain/model/branded";', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("type-only");
-  });
-
-  it("rejects an import-type expression", () => {
-    const messages = messagesFor('export type External = typeof import("pure-rand");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("pure-rand");
-  });
-
-  it("rejects a default value import even when named bindings are type-only", () => {
-    const messages = messagesFor(
+  // Each rejection has the same shape: one violation whose message names the
+  // offending package, or reports a non-type-only import.
+  const rejectionCases = [
+    ["a third-party type import", 'import type { RandomGenerator } from "pure-rand";', "pure-rand"],
+    ["a node builtin import", 'import type { PathLike } from "node:fs";', "node:fs"],
+    [
+      "a value import even from the domain",
+      'import { runId } from "@domain/model/branded";',
+      "type-only",
+    ],
+    [
+      "an import-type expression",
+      'export type External = typeof import("pure-rand");',
+      "pure-rand",
+    ],
+    [
+      "a default value import even when named bindings are type-only",
       'import Default, { type Foo } from "@domain/model/placeholders";',
-      0,
-    );
+      "type-only",
+    ],
+    ["a value re-export", 'export { runId } from "./branded";', "type-only"],
+    [
+      "an inline type-specifier import, which still emits a runtime import",
+      'import { type Seed } from "./branded";',
+      "type-only",
+    ],
+    ["an inline type-specifier re-export", 'export { type Seed } from "./branded";', "type-only"],
+    [
+      "a type-only import-equals require of a third-party package",
+      'import type TS = require("typescript");',
+      "typescript",
+    ],
+    ["a runtime import() call", 'export const load = () => import("./branded");', "runtime loader"],
+    [
+      "a computed runtime import() call",
+      "export const load = (p: string) => import(p);",
+      "runtime loader",
+    ],
+    [
+      "a runtime require() call, which Bun serves inside ESM",
+      'export const d = require("pure-rand");',
+      "pure-rand",
+    ],
+    ["a parenthesized require() call", 'export const d = (require)("dexie");', "dexie"],
+    [
+      "a parenthesized import.meta.require() call",
+      'export const d = (import.meta.require)("dexie");',
+      "dexie",
+    ],
+    ["a module.require() call", 'export const d = module.require("dexie");', "dexie"],
+    [
+      "a parenthesized import.meta receiver",
+      'export const d = (import.meta).require("dexie");',
+      "dexie",
+    ],
+    ["a parenthesized module receiver", 'export const d = (module).require("dexie");', "dexie"],
+    [
+      "a parenthesized globalThis element-access receiver",
+      'export const d = (globalThis)["require"]("dexie");',
+      "dexie",
+    ],
+  ] as const;
 
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("type-only");
-  });
+  for (const [description, sourceText, expected] of rejectionCases) {
+    it(`rejects ${description}`, () => {
+      const messages = messagesFor(sourceText, 0);
 
-  it("accepts an inline type-only default import", () => {
-    expect(
-      messagesFor('import type Default, { Foo } from "@domain/model/placeholders";', 0),
-    ).toHaveLength(0);
-  });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain(expected);
+    });
+  }
 
-  it("rejects a value re-export", () => {
-    const messages = messagesFor('export { runId } from "./branded";', 0);
+  const acceptanceCases = [
+    [
+      "an inline type-only default import",
+      'import type Default, { Foo } from "@domain/model/placeholders";',
+    ],
+    ["a type-only import-equals of a domain module", 'import type B = require("./branded");'],
+    [
+      "type-only imports from the domain alias and relative paths",
+      [
+        'import type { RunId } from "@domain/model/branded";',
+        'import type { RunState } from "../model/placeholders";',
+        "export type { RunId, RunState };",
+      ].join("\n"),
+    ],
+  ] as const;
 
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("type-only");
-  });
-
-  it("rejects an inline type-specifier import, which still emits a runtime import", () => {
-    const messages = messagesFor('import { type Seed } from "./branded";', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("type-only");
-  });
-
-  it("rejects an inline type-specifier re-export", () => {
-    const messages = messagesFor('export { type Seed } from "./branded";', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("type-only");
-  });
-
-  it("rejects a type-only import-equals require of a third-party package", () => {
-    const messages = messagesFor('import type TS = require("typescript");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("typescript");
-  });
-
-  it("accepts a type-only import-equals of a domain module", () => {
-    expect(messagesFor('import type B = require("./branded");', 0)).toHaveLength(0);
-  });
-
-  it("rejects a runtime import() call", () => {
-    const messages = messagesFor('export const load = () => import("./branded");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("runtime loader");
-  });
-
-  it("rejects a computed runtime import() call", () => {
-    const messages = messagesFor("export const load = (p: string) => import(p);", 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("runtime loader");
-  });
-
-  it("rejects a runtime require() call, which Bun serves inside ESM", () => {
-    const messages = messagesFor('export const d = require("pure-rand");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("pure-rand");
-  });
-
-  it("rejects a parenthesised require() call", () => {
-    const messages = messagesFor('export const d = (require)("dexie");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("dexie");
-  });
-
-  it("rejects a parenthesised import.meta.require() call", () => {
-    const messages = messagesFor('export const d = (import.meta.require)("dexie");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("dexie");
-  });
-
-  it("rejects a module.require() call", () => {
-    const messages = messagesFor('export const d = module.require("dexie");', 0);
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("dexie");
-  });
+  for (const [description, sourceText] of acceptanceCases) {
+    it(`accepts ${description}`, () => {
+      expect(messagesFor(sourceText, 0)).toHaveLength(0);
+    });
+  }
 
   it("accepts an ordinary method that happens to be named require", () => {
     const messages = messagesFor(
@@ -334,19 +305,6 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
 
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("type-only");
-  });
-
-  it("accepts type-only imports from the domain alias and relative paths", () => {
-    expect(
-      messagesFor(
-        [
-          'import type { RunId } from "@domain/model/branded";',
-          'import type { RunState } from "../model/placeholders";',
-          "export type { RunId, RunState };",
-        ].join("\n"),
-        0,
-      ),
-    ).toHaveLength(0);
   });
 });
 
