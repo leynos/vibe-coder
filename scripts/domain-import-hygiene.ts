@@ -26,6 +26,13 @@ import { posix } from "node:path";
 
 import ts from "typescript";
 
+import {
+  isCalleeName,
+  isDirectCallee,
+  isLoaderReference,
+  isPropertyName,
+  isRuntimeLoader,
+} from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
@@ -89,6 +96,21 @@ export function findImportHygieneViolations(
       }
     }
 
+    // A loader is only a loader where it is called. Letting one be acquired
+    // as a value (`const load = import.meta.require;`) would move the load
+    // somewhere this rule cannot see.
+    if (
+      isLoaderReference(node) &&
+      !isDirectCallee(node) &&
+      !isCalleeName(node) &&
+      !isPropertyName(node)
+    ) {
+      recordDirect(
+        node,
+        "acquires a runtime loader as a value; guarded domain files must use type-only static imports",
+      );
+    }
+
     // A runtime `import()` is always a value import, and a computed argument
     // cannot be checked, so both are rejected outright. `require` is checked
     // too: Bun serves it inside ES modules, so ESM syntax alone does not
@@ -105,6 +127,22 @@ export function findImportHygieneViolations(
 
     ts.forEachChild(node, visit);
   };
+
+  // Triple-slash directives are stored outside the statement tree, so the
+  // traversal above never sees them.
+  for (const directive of source.typeReferenceDirectives) {
+    recordDirect(
+      { ...source, getStart: () => directive.pos } as unknown as ts.Node,
+      `uses a triple-slash types directive for "${directive.fileName}"; guarded domain files must not add external type dependencies`,
+    );
+  }
+
+  for (const directive of source.referencedFiles) {
+    recordDirect(
+      { ...source, getStart: () => directive.pos } as unknown as ts.Node,
+      `uses a triple-slash path directive for "${directive.fileName}"; guarded domain files must not reach outside src/domain`,
+    );
+  }
 
   visit(source);
   return violations;
@@ -191,106 +229,6 @@ function describeImportViolation(
   }
 
   return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
-}
-
-/**
- * Return true for the callees that load a module at runtime.
- *
- * The `require` property is only a loader on a receiver that owns one:
- * `import.meta`, `module`, or the global object. Matching the bare property
- * name would reject an ordinary `rules.require(value)` call, and ignoring the
- * receiver would open a bypass. Parenthesised callees are unwrapped first,
- * because `(require)("x")` is the same call.
- *
- * @example
- * ```ts
- * // import("./x")                    -> true
- * // require("./x")                   -> true
- * // import.meta.require("./x")       -> true
- * // import.meta["require"]("./x")    -> true
- * // module.require("./x")            -> true
- * // rules.require(true)              -> false
- * // (require)("./x")                 -> true  (parentheses unwrapped)
- * ```
- */
-function isRuntimeLoader(expression: ts.Expression): boolean {
-  if (expression.kind === ts.SyntaxKind.ImportKeyword) {
-    return true;
-  }
-
-  if (ts.isParenthesizedExpression(expression)) {
-    return isRuntimeLoader(expression.expression);
-  }
-
-  if (ts.isIdentifier(expression)) {
-    return expression.text === "require";
-  }
-
-  if (ts.isPropertyAccessExpression(expression)) {
-    return isRequireOnLoaderReceiver(expression.expression, expression.name.text);
-  }
-
-  // `import.meta["require"](...)` is the same loader as the dotted form.
-  if (ts.isElementAccessExpression(expression)) {
-    const key = expression.argumentExpression;
-    return (
-      ts.isStringLiteralLike(key) && isRequireOnLoaderReceiver(expression.expression, key.text)
-    );
-  }
-
-  return false;
-}
-
-/** Names of the receivers that own a module-loading `require`. */
-const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "global"]);
-
-/**
- * Return true when `receiver.<name>` names a module loader.
- *
- * @example
- * ```ts
- * // isRequireOnLoaderReceiver(import.meta, "require") -> true
- * // isRequireOnLoaderReceiver(module, "require")      -> true
- * // isRequireOnLoaderReceiver(rules, "require")       -> false
- * // isRequireOnLoaderReceiver(import.meta, "resolve") -> false
- * ```
- */
-function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boolean {
-  return name === "require" && LOADER_RECEIVER_NAMES.has(expressionText(receiver));
-}
-
-/**
- * Return the dotted name of a simple property-access chain, or the empty string.
- *
- * @example
- * ```ts
- * // expressionText(import.meta)              -> "import.meta"
- * // expressionText((import.meta))            -> "import.meta"
- * // expressionText(module)                   -> "module"
- * // expressionText(getRules())               -> ""
- * ```
- */
-function expressionText(expression: ts.Expression): string {
-  // `(import.meta).require(…)` is the same receiver as the bare form.
-  if (ts.isParenthesizedExpression(expression)) {
-    return expressionText(expression.expression);
-  }
-
-  if (ts.isIdentifier(expression)) {
-    return expression.text;
-  }
-
-  // `import.meta` is a MetaProperty node, not a property-access chain.
-  if (ts.isMetaProperty(expression)) {
-    return `${expression.keywordToken === ts.SyntaxKind.ImportKeyword ? "import" : "new"}.${expression.name.text}`;
-  }
-
-  if (ts.isPropertyAccessExpression(expression)) {
-    const owner = expressionText(expression.expression);
-    return owner === "" ? "" : `${owner}.${expression.name.text}`;
-  }
-
-  return "";
 }
 
 /**

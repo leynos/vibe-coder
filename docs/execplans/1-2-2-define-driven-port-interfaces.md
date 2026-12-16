@@ -341,6 +341,18 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 9 (3 findings, all reproduced, all fixed):
+  1. Triple-slash directives (`/// <reference types="react" />`) never reach the
+     statement tree, so they bypassed the rule. `typeReferenceDirectives` and
+     `referencedFiles` are now inspected.
+  2. A loader acquired as a value (`const load = import.meta.require;`) escaped
+     detection, which only looked at call expressions. Loader references outside
+     a call position are now rejected; property declarations such as
+     `{ require: fn }` stay accepted.
+  3. `Parenthesised` to `Parenthesized`.
+- The growing rule set pushed `domain-import-hygiene.ts` to 418 lines, so loader
+  detection moved to `scripts/domain-runtime-loader.ts`. The largest guard
+  module is now 247 lines.
 - CodeRabbit round 8 (7 findings, all reproduced, all fixed):
   1. `Seed` was `Brand<number, "Seed">`, but ADR-005 requires accepting a
      32-bit integer *or* a short string. Widened to `number | string`, with
