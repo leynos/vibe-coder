@@ -341,6 +341,12 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 12 (4 findings: `require["bind"]`, class-field and accessor
+  names, and an evaluated class base). Rather than patch a twelfth shape, the
+  loader rule was replaced outright with the total form recorded below. All
+  four findings, plus the eleven rounds' worth of shapes, are now handled by one
+  predicate. Verified against 27 distinct routes in a single pass: 18 must be
+  rejected, 9 must be accepted, all correct.
 - Decision: runtime-loader detection is **total**, not shape-enumerated.
   Rationale: rounds 4 to 11 each surfaced another AST shape that carried a
   loader past the guard — parentheses, `as`, `satisfies`, `!`, element access,

@@ -227,7 +227,7 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     const messages = messagesFor('export const d = import.meta.require("pure-rand");', 0);
 
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("pure-rand");
+    expect(messages[0]).toContain('runtime loader "require"');
   });
 
   it("rejects a domain alias that traverses out of src/domain", () => {

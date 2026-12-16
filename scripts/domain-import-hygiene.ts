@@ -26,7 +26,7 @@ import { posix } from "node:path";
 
 import ts from "typescript";
 
-import { isLoaderAcquisition, isRuntimeLoaderCall } from "./domain-runtime-loader";
+import { isLoaderValueReference } from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
@@ -90,30 +90,25 @@ export function findImportHygieneViolations(
       }
     }
 
-    // A loader is only a loader where it is called. Letting one be acquired
-    // as a value (`const load = import.meta.require;`) would move the load
-    // somewhere this rule cannot see. The check is scoped to initializer
-    // positions rather than excluding shapes one by one: a property key, a
-    // type member, or an ordinary `rules.require` read is a declaration or a
-    // read, not an acquisition.
-    if (isLoaderAcquisition(node)) {
+    // One rule covers every route: a loader referenced in a value position is
+    // either a load or a step towards one the guard cannot follow. See
+    // ./domain-runtime-loader for why this is not shape-enumerated.
+    if (isLoaderValueReference(node)) {
       recordDirect(
         node,
-        "acquires a runtime loader as a value; guarded domain files must use type-only static imports",
+        `references the runtime loader "require"; guarded domain files must use type-only static imports`,
       );
     }
 
     // A runtime `import()` is always a value import, and a computed argument
-    // cannot be checked, so both are rejected outright. `require` is checked
-    // too: Bun serves it inside ES modules, so ESM syntax alone does not
-    // exclude that route.
-    if (ts.isCallExpression(node) && isRuntimeLoaderCall(node)) {
+    // cannot be checked, so both are rejected outright.
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const [argument] = node.arguments;
       const importPath =
         argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
       recordDirect(
         node,
-        `uses a runtime loader for "${importPath}"; guarded domain files must use type-only static imports`,
+        `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
       );
     }
 
