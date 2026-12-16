@@ -278,30 +278,54 @@ function describeImportViolation(
     // traverse out (`@domain/../../scripts/x`), so the same containment check
     // applies as for a relative import.
     const remainder = importPath === "@domain" ? "" : importPath.slice("@domain/".length);
-    return isInsideDomain(posix.normalize(posix.join("src/domain", remainder)))
-      ? null
-      : outsideDomain;
+    const aliasTarget = posix.normalize(posix.join("src/domain", remainder));
+    return repoPath(aliasTarget).isInsideDomain() ? null : outsideDomain;
   }
 
   if (importPath.startsWith(".")) {
     const resolved = posix.normalize(posix.join(posix.dirname(specifier.sourcePath), importPath));
-    return isInsideDomain(resolved) ? null : outsideDomain;
+    return repoPath(resolved).isInsideDomain() ? null : outsideDomain;
   }
 
   return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
 }
 
 /**
- * Return true when a repository path is the domain root or lives beneath it.
+ * A normalised repository path that knows whether it is inside the domain.
  *
  * @example
  * ```ts
- * // isInsideDomain("src/domain")                -> true
- * // isInsideDomain("src/domain/ports/x.ts")     -> true
- * // isInsideDomain("src/domainish/x.ts")        -> false
- * // isInsideDomain("scripts/x.ts")              -> false
+ * repoPath("src/domain/ports/x.ts").isInsideDomain(); // true
+ * repoPath("scripts/x.ts").isInsideDomain();          // false
  * ```
  */
-function isInsideDomain(repositoryPath: string): boolean {
-  return repositoryPath === "src/domain" || repositoryPath.startsWith("src/domain/");
+class RepoPath {
+  /**
+   * @param value - Repository-relative, POSIX-separated path.
+   */
+  constructor(private readonly value: string) {}
+
+  /**
+   * Return true when the path is the domain root or lives beneath it.
+   *
+   * @returns `true` for `src/domain` and `src/domain/**`.
+   */
+  isInsideDomain(): boolean {
+    return this.value === "src/domain" || this.value.startsWith("src/domain/");
+  }
+}
+
+/**
+ * Build a {@link RepoPath}.
+ *
+ * @param value - Repository-relative path.
+ * @returns A value object wrapping the path.
+ *
+ * @example
+ * ```ts
+ * repoPath("src/domain/ports/x.ts").isInsideDomain(); // true
+ * ```
+ */
+function repoPath(value: string): RepoPath {
+  return new RepoPath(value);
 }
