@@ -76,7 +76,8 @@ export function findImportHygieneViolations(
   // Each route is checked by its own small predicate, so adding a route does
   // not deepen this traversal.
   const inspect = (node: ts.Node): void => {
-    inspectDeclaration(node, record);
+    inspectStaticDeclaration(node, record);
+    inspectImportType(node, record);
     inspectImportEquals(node, record);
     inspectLoaderReference(node, recordDirect);
     inspectDynamicImport(node, recordDirect);
@@ -107,21 +108,29 @@ export function findImportHygieneViolations(
   return violations;
 }
 
-/** Record a bad static import, re-export, or import-type expression. */
-function inspectDeclaration(node: ts.Node, record: RecordImport): void {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-    const specifier = node.moduleSpecifier;
-    if (specifier && ts.isStringLiteral(specifier)) {
-      record(node, specifier.text, isTypeOnlyStatement(node));
-    }
+/** Record a bad static import or re-export with a literal specifier. */
+function inspectStaticDeclaration(node: ts.Node, record: RecordImport): void {
+  if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) {
     return;
   }
 
-  if (ts.isImportTypeNode(node)) {
-    const literal = node.argument;
-    if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
-      record(node, literal.literal.text, true);
-    }
+  const specifier = node.moduleSpecifier;
+  if (specifier === undefined || !ts.isStringLiteral(specifier)) {
+    return;
+  }
+
+  record(node, specifier.text, isTypeOnlyStatement(node));
+}
+
+/** Record a bad `typeof import("x")` type expression with a literal specifier. */
+function inspectImportType(node: ts.Node, record: RecordImport): void {
+  if (!ts.isImportTypeNode(node)) {
+    return;
+  }
+
+  const literal = node.argument;
+  if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
+    record(node, literal.literal.text, true);
   }
 }
 
