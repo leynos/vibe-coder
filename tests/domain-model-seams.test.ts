@@ -243,14 +243,16 @@ function acceptMonotonicMillis(_value: MonotonicMillis): void {}
 /** Accept only a branded substream label. */
 function acceptSubstreamLabel(_value: SubstreamLabel): void {}
 
-/** Accept only an opaque placeholder aggregate. */
-function acceptPlaceholders(
-  _run: RunState,
-  _summary: RunSummary,
-  _event: DomainEvent,
-  _telemetry: TelemetryEvent,
-  _asset: LoadedAsset,
-): void {}
+/** Accept only an opaque placeholder aggregate, grouped to keep arity low. */
+function acceptPlaceholders(values: {
+  readonly run: RunState;
+  readonly summary: RunSummary;
+  readonly event: DomainEvent;
+  readonly telemetry: TelemetryEvent;
+  readonly asset: LoadedAsset;
+}): void {
+  void values;
+}
 
 /** Accept only a run summary, for the mutual-non-assignability checks below. */
 function acceptRunSummary(_value: RunSummary): void {}

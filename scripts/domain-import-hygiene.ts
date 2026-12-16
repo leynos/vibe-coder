@@ -30,6 +30,12 @@ import { isLoaderValueReference } from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
+/** Records a violation for one specifier, classified by type-onlyness. */
+type RecordImport = (node: ts.Node, importPath: string, isTypeOnly: boolean) => void;
+
+/** Records a violation at a node with a fixed message. */
+type RecordDirect = (node: ts.Node, message: string) => void;
+
 /**
  * Report imports and re-exports that break the domain seam.
  *
@@ -67,60 +73,17 @@ export function findImportHygieneViolations(
     recordAt(node.getStart(source), message);
   };
 
+  // Each route is checked by its own small predicate, so adding a route does
+  // not deepen this traversal.
+  const inspect = (node: ts.Node): void => {
+    inspectDeclaration(node, record);
+    inspectImportEquals(node, record);
+    inspectLoaderReference(node, recordDirect);
+    inspectDynamicImport(node, recordDirect);
+  };
+
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      const specifier = node.moduleSpecifier;
-      if (specifier && ts.isStringLiteral(specifier)) {
-        record(node, specifier.text, isTypeOnlyStatement(node));
-      }
-    }
-
-    if (ts.isImportTypeNode(node)) {
-      const literal = node.argument;
-      if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
-        record(node, literal.literal.text, true);
-      }
-    }
-
-    // `import type X = require("x")` is a type-only dependency that no other
-    // branch sees.
-    if (ts.isImportEqualsDeclaration(node)) {
-      const reference = node.moduleReference;
-      if (ts.isExternalModuleReference(reference)) {
-        const expression: ts.Expression | undefined = reference.expression;
-        // `import X = require()` always carries an expression, but
-        // `import X = Y` does not, and the node type does not distinguish them.
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- external reference may lack an expression
-        if (expression !== undefined && ts.isStringLiteral(expression)) {
-          record(node, expression.text, node.isTypeOnly);
-        }
-      }
-    }
-
-    // One rule covers every route: a loader referenced in a value position is
-    // either a load or a step towards one the guard cannot follow. See
-    // ./domain-runtime-loader for why this is not shape-enumerated.
-    if (isLoaderValueReference(node)) {
-      recordDirect(
-        node,
-        `references the runtime loader "require"; guarded domain files must use type-only static imports`,
-      );
-    }
-
-    // A runtime `import()` is always a value import, and a computed argument
-    // cannot be checked, so both are rejected outright.
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const argument = node.arguments.at(0);
-      const importPath =
-        argument !== undefined && ts.isStringLiteralLike(argument)
-          ? argument.text
-          : "a computed specifier";
-      recordDirect(
-        node,
-        `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
-      );
-    }
-
+    inspect(node);
     ts.forEachChild(node, visit);
   };
 
@@ -142,6 +105,71 @@ export function findImportHygieneViolations(
 
   visit(source);
   return violations;
+}
+
+/** Record a bad static import, re-export, or import-type expression. */
+function inspectDeclaration(node: ts.Node, record: RecordImport): void {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    const specifier = node.moduleSpecifier;
+    if (specifier && ts.isStringLiteral(specifier)) {
+      record(node, specifier.text, isTypeOnlyStatement(node));
+    }
+    return;
+  }
+
+  if (ts.isImportTypeNode(node)) {
+    const literal = node.argument;
+    if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
+      record(node, literal.literal.text, true);
+    }
+  }
+}
+
+/** Record a bad `import X = require("x")` declaration. */
+function inspectImportEquals(node: ts.Node, record: RecordImport): void {
+  if (!ts.isImportEqualsDeclaration(node)) {
+    return;
+  }
+
+  const reference = node.moduleReference;
+  if (!ts.isExternalModuleReference(reference)) {
+    return;
+  }
+
+  const expression: ts.Expression | undefined = reference.expression;
+  // `import X = require()` always carries an expression, but `import X = Y`
+  // does not, and the node type does not distinguish them.
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- external reference may lack an expression
+  if (expression !== undefined && ts.isStringLiteral(expression)) {
+    record(node, expression.text, node.isTypeOnly);
+  }
+}
+
+/** Record any reference to a runtime loader in a value position. */
+function inspectLoaderReference(node: ts.Node, recordDirect: RecordDirect): void {
+  if (isLoaderValueReference(node)) {
+    recordDirect(
+      node,
+      `references the runtime loader "require"; guarded domain files must use type-only static imports`,
+    );
+  }
+}
+
+/** Record a runtime `import()` call, whose specifier may be computed. */
+function inspectDynamicImport(node: ts.Node, recordDirect: RecordDirect): void {
+  if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword) {
+    return;
+  }
+
+  const argument = node.arguments.at(0);
+  const importPath =
+    argument !== undefined && ts.isStringLiteralLike(argument)
+      ? argument.text
+      : "a computed specifier";
+  recordDirect(
+    node,
+    `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
+  );
 }
 
 /**

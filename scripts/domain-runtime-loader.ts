@@ -54,15 +54,38 @@ const ERASED_WRAPPERS = [
  * ```
  */
 export function isLoaderValueReference(node: ts.Node): boolean {
-  if (isMetaPropertyReference(node) || isReceiverPattern(node) || isReceiverAssignment(node)) {
+  if (isStructuralLoaderUse(node)) {
     return true;
   }
 
-  if (!isLoaderName(node)) {
-    return false;
-  }
+  return isLoaderName(node) && !isNameOnlyPosition(node);
+}
 
-  return !(isDeclarationName(node) || isTypePosition(node));
+/**
+ * Return true when a node uses a loader through a pattern or receiver.
+ *
+ * @example
+ * ```ts
+ * // ({ require: l } = import.meta)   -> true
+ * // import.meta.require("x")         -> true
+ * ```
+ */
+function isStructuralLoaderUse(node: ts.Node): boolean {
+  return isMetaPropertyReference(node) || isReceiverPattern(node) || isReceiverAssignment(node);
+}
+
+/**
+ * Return true when a loader name appears only as a declared name or a type.
+ *
+ * @example
+ * ```ts
+ * // const o = { require: 1 }   -> true
+ * // type R = typeof require    -> true
+ * // const l = require          -> false
+ * ```
+ */
+function isNameOnlyPosition(node: ts.Node): boolean {
+  return isDeclarationName(node) || isTypePosition(node);
 }
 
 /**
@@ -346,19 +369,40 @@ function isDeclarationName(node: ts.Node): boolean {
   return false;
 }
 
-/** Return true when `node` is the `name` of a declaration-shaped parent. */
-function isNamedDeclaration(node: ts.Node, parent: ts.Node): boolean {
-  const named =
-    ts.isPropertyAssignment(parent) ||
-    ts.isPropertySignature(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isMethodDeclaration(parent) ||
-    ts.isMethodSignature(parent) ||
-    ts.isGetAccessorDeclaration(parent) ||
-    ts.isSetAccessorDeclaration(parent) ||
-    ts.isEnumMember(parent);
+/**
+ * Declaration kinds that carry a name, paired with whether `node` is their
+ * name. Each entry narrows through TypeScript's own guards, so the table keeps
+ * its types without a cast.
+ *
+ * @example
+ * ```ts
+ * isNamedKind(propertyAssignment); // true
+ * ```
+ */
+const NAMED_DECLARATIONS = [
+  (node: ts.Node, name: ts.Node): boolean => ts.isPropertyAssignment(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean => ts.isPropertySignature(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean => ts.isPropertyDeclaration(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean => ts.isMethodDeclaration(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean => ts.isMethodSignature(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean =>
+    ts.isGetAccessorDeclaration(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean =>
+    ts.isSetAccessorDeclaration(node) && node.name === name,
+  (node: ts.Node, name: ts.Node): boolean => ts.isEnumMember(node) && node.name === name,
+] as const;
 
-  return named && parent.name === node;
+/**
+ * Return true when `node` is the `name` of a declaration-shaped parent.
+ *
+ * @example
+ * ```ts
+ * // { require: 1 }   -> true  (the key)
+ * // const l = require -> false
+ * ```
+ */
+function isNamedDeclaration(node: ts.Node, parent: ts.Node): boolean {
+  return NAMED_DECLARATIONS.some((matches) => matches(parent, node));
 }
 
 /**
