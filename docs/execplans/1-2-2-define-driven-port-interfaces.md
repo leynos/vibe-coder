@@ -650,6 +650,28 @@ new tooling, all of which now passes:
 Post-rebase `bun ff` exits 0: 378 tests, a11y, e2e, docs, spelling, oxlint,
 semantic lint.
 
+## CodeScene remediation (2026-12-17)
+
+The local `cs delta` initially scored `scripts/domain-runtime-loader.ts` at
+6.58 with three complex methods, four complex conditionals, and a mean module
+complexity of 6.91 against a threshold of 4. That is a real design signal: the
+loader rule had accumulated branches as review found new shapes.
+
+Remediation was refactoring, not suppression:
+
+- The loader rules were split into small predicates — the meta-property,
+  binding-pattern, assignment, name, and type-position checks — with a shared
+  erased-wrapper unwrap and a table of named-declaration predicates, so each
+  rule has one reason to exist and table entries carry the types without casts.
+- The import visitor became one small function per route.
+- The violation recorders, the guarded-file path, and the module specifier
+  became typed values (`Rules`, `ImportSpecifier`, `RepoPath`,
+  `ModuleSpecifier`) instead of positional strings.
+
+`cs delta` now reports "No issues found in checked changes", and the loader
+module rose from 6.58 to 9.9. `bun ff` still exits 0, and the 36-route loader
+probe and all rejection fixtures still pass.
+
 ## Outcomes & retrospective
 
 Implementation, documentation, and local validation are complete. The PR is
