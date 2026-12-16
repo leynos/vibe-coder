@@ -23,14 +23,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { findDomainPlaceholderViolations, formatViolation } from "./domain-placeholder-rules";
+import { findDomainPlaceholderViolations } from "./domain-placeholder-rules";
 import type { SourceFileInput } from "./import-boundaries";
+import { type DomainPlaceholderViolation, formatViolation } from "./placeholder-violation";
 
-export {
-  type DomainPlaceholderViolation,
-  findDomainPlaceholderViolations,
-  formatViolation,
-} from "./domain-placeholder-rules";
+export { findDomainPlaceholderViolations } from "./domain-placeholder-rules";
+export { type DomainPlaceholderViolation, formatViolation } from "./placeholder-violation";
 
 /**
  * Number of `@placeholder:` markers the guarded subtree is allowed to contain.
@@ -40,8 +38,13 @@ export {
  */
 export const PLACEHOLDER_BUDGET = 6;
 
-/** Files scanned by the real CLI entry point. */
-const GUARDED_GLOB = "src/domain/{model,ports}/**/*.ts";
+/**
+ * Files scanned by the real CLI entry point.
+ *
+ * Every TypeScript source extension is covered: a `.tsx`/`.mts`/`.cts` file
+ * under a guarded root must not escape the rules.
+ */
+const GUARDED_GLOB = "src/domain/{model,ports}/**/*.{ts,tsx,mts,cts}";
 
 /**
  * Test seam for the CLI, allowing tests to supply source files and sinks.

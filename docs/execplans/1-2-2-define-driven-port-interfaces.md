@@ -248,9 +248,9 @@ M4 evidence (2026-12-16):
      barrel export went unnoticed. Seam types are now imported from
      `@domain/model`; removing the `RunState` re-export was confirmed to break
      the typecheck.
-  7-8. Oxford spelling (`-ise` to `-ize`) in the ADR, the plan, and two port
-     comments.
-  9. Missing `@example` blocks on the rule helpers, against the project's
+  7. Oxford spelling (`-ise` to `-ize`) in the ADR, the plan, and two port
+     comments (covering the eighth finding's line range).
+  8. Missing `@example` blocks on the rule helpers, against the project's
      documentation convention.
 - Verified-and-rejected: none. Every finding reproduced against the code.
 - CodeRabbit round 2 (6 findings, all reproduced, all fixed):
@@ -272,6 +272,27 @@ M4 evidence (2026-12-16):
   6. Constructor tests only checked arity, so a constant-returning constructor
      passed. They are now a table asserting each returns its input; making
      `seed` return a constant was confirmed to fail.
+- CodeRabbit round 3 (6 findings, all reproduced, all fixed):
+  1. **Major, and a genuine contract gap.** `RunSnapshot` recorded no event
+     sequence, so a caller that restarted could not tell how far the snapshot
+     had replayed; replaying from zero would reapply events. `RunSnapshot` now
+     carries `lastAppliedSequence`, making the cursor durable.
+  2. Inline type specifiers (`import { type Seed }`) passed as type-only.
+     Emitting with `verbatimModuleSyntax` was checked directly and produces
+     `import {} from "./branded";`, so only the statement-level `import type` /
+     `export type` is now accepted.
+  3. `import type X = require("typescript")` bypassed every branch;
+     `ImportEqualsDeclaration` is now inspected.
+  4. The discovery glob covered only `.ts`, so a `.tsx`/`.mts`/`.cts` file could
+     escape the rules. The glob now covers all four and a filesystem-discovery
+     test asserts it.
+  5. `domain-placeholder-rules.ts` had grown to 421 lines. Import hygiene moved
+     to `scripts/domain-import-hygiene.ts`, and the shared finding type to
+     `scripts/placeholder-violation.ts`; every module is now under 200 lines.
+  6. The plan had an unwrapped architecture bullet and an `7-8.` list item that
+     is not valid ordered-list syntax.
+- `src/domain/ports/game-state-repository.ts` contract change is a deliberate
+  widening of the seam before any adapter exists. Recorded in the Decision Log.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running
@@ -408,6 +429,17 @@ M4 evidence (2026-12-16):
   roadmap. (Pandalump.)
   Date/Author: 2026-06-14.
 
+- Decision: `RunSnapshot` carries `lastAppliedSequence`, making the replay
+  cursor durable rather than caller-owned.
+  Rationale: a snapshot without the cursor is not a consistent cut. After a
+  restart, a caller who has lost the in-memory sequence cannot tell which
+  events the snapshot already contains, and replaying from zero reapplies them.
+  The alternative — requiring every caller to persist its own cursor beside the
+  snapshot — pushes a correctness-critical invariant onto each caller. Raising
+  this from `minor` to a contract change is cheaper now, before any adapter or
+  stub exists, than after the Dexie schema (1.4.1) fixes the row shape.
+  Date/Author: 2026-12-16, implementation, in response to the CodeRabbit review.
+
 - Decision: `docs/users-guide.md` needs no change for this slice.
   Rationale: it is entirely player-facing prose about the core loop, policies,
   and starting ritual; it names no port, adapter, or interface, and this change
@@ -440,7 +472,8 @@ Read these before starting:
   (this document's format and the approval gate).
 - **Roadmap.** `docs/roadmap.md` item 1.2.2 (requires 1.2.1; success: "all six
   port types compile; no port file imports from an adapter module").
-- **Architecture.** `docs/adr-002-adopt-hexagonal-architecture-for-domain-boundaries.md`
+- **Architecture.**
+  `docs/adr-002-adopt-hexagonal-architecture-for-domain-boundaries.md`
   §"Decision outcome" (the `GamePorts` sketch and the source-tree decision);
   HLD `docs/vibe-coder-high-level-design.md` §"Module layout" (the
   `domain/ports/` file list) and §"Domain model".

@@ -28,10 +28,9 @@
  *   return; // Nothing persisted yet, so there is no history to replay.
  * }
  *
- * // `eventsSince` is inclusive, so the cursor is the *next unprocessed*
- * // sequence, not the last one handled. Snapshots are keyed by tick, so the
- * // cursor is tracked by the caller rather than read back from a snapshot.
- * const tail = await repository.eventsSince(runId, nextUnprocessedSequence);
+ * // The snapshot records how far it had replayed, so a restart needs no
+ * // in-memory cursor. `eventsSince` is inclusive, hence the `+ 1`.
+ * const tail = await repository.eventsSince(runId, latest.lastAppliedSequence + 1);
  * ```
  */
 
@@ -49,11 +48,19 @@ export type EventLogKey = readonly [runId: RunId, tick: TickIndex, sequence: num
  *
  * `state` is opaque to the port until 1.3.1 defines `RunState`; the adapter
  * persists it as a blob and never interprets it.
+ *
+ * `lastAppliedSequence` is the replay cursor made durable. Without it a caller
+ * that restarts cannot tell which events the snapshot already contains, and
+ * replaying from zero would reapply them. A snapshot is therefore a
+ * *consistent cut*: it captures state as of this sequence, and replay resumes
+ * at the next one.
  */
 export type RunSnapshot = {
   readonly runId: RunId;
   readonly tick: TickIndex;
   readonly createdAt: IsoTimestamp;
+  /** Highest event sequence already folded into `state`. */
+  readonly lastAppliedSequence: number;
   readonly state: RunState;
 };
 

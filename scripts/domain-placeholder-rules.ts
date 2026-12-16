@@ -1,9 +1,10 @@
 /**
- * @file Pure rules for the domain placeholder-honesty guard.
+ * @file Marker and type rules for the domain placeholder-honesty guard.
  *
  * Kept separate from the CLI so that the rules can be unit-tested without
- * touching the filesystem, and so the CLI file stays small. Every rule is
- * AST-based: `unknown` in a comment or a string must never trip the guard.
+ * touching the filesystem. Every rule is AST-based: `unknown` in a comment or a
+ * string must never trip the guard. Import hygiene lives in
+ * `./domain-import-hygiene` and is composed by `findDomainPlaceholderViolations`.
  *
  * @example
  * ```ts
@@ -11,26 +12,11 @@
  * ```
  */
 
-import { posix } from "node:path";
-
 import ts from "typescript";
 
+import { findImportHygieneViolations } from "./domain-import-hygiene";
+import type { DomainPlaceholderViolation } from "./placeholder-violation";
 import type { SourceFileInput } from "./import-boundaries";
-
-/**
- * A single guard finding, located at a repository-relative path.
- *
- * @property path - Repository-relative path of the offending file.
- * @property line - 1-based line number of the finding.
- * @property column - 1-based column number of the finding.
- * @property message - Human-readable description of the violated rule.
- */
-export interface DomainPlaceholderViolation {
-  readonly path: string;
-  readonly line: number;
-  readonly column: number;
-  readonly message: string;
-}
 
 /** Repository-relative roots guarded by this check. */
 export const GUARDED_ROOTS = ["src/domain/model", "src/domain/ports"] as const;
@@ -115,6 +101,7 @@ export function findDomainPlaceholderViolations(
       }),
     );
     violations.push(...findForbiddenTypeViolations(file, source));
+    // Import hygiene is a separate rule group; see ./domain-import-hygiene.
     violations.push(...findImportHygieneViolations(file, source));
   }
 
@@ -219,203 +206,4 @@ function findForbiddenTypeViolations(
 
   visit(source);
   return violations;
-}
-
-/**
- * Report imports and re-exports that break the domain seam.
- *
- * A guarded file may only use type-only imports whose specifier is relative
- * (and stays inside `src/domain/`) or rooted at `@domain`. Import-type
- * expressions (`typeof import("x")`) are checked too: they are type-position
- * imports, so they are type-only by construction, but the specifier itself must
- * still be a domain path.
- *
- * @example
- * ```ts
- * // export type X = typeof import("pure-rand");  -> violation
- * // export type X = typeof import("@domain/model/branded"); -> accepted
- * ```
- */
-function findImportHygieneViolations(
-  file: SourceFileInput,
-  source: ts.SourceFile,
-): DomainPlaceholderViolation[] {
-  const violations: DomainPlaceholderViolation[] = [];
-
-  const record = (node: ts.Node, importPath: string, isTypeOnly: boolean): void => {
-    const message = describeImportViolation(file.path, importPath, isTypeOnly);
-    if (message !== null) {
-      const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      violations.push({ path: file.path, line: line + 1, column: character + 1, message });
-    }
-  };
-
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      const specifier = node.moduleSpecifier;
-      if (specifier && ts.isStringLiteral(specifier)) {
-        record(node, specifier.text, isTypeOnlyStatement(node));
-      }
-    }
-
-    if (ts.isImportTypeNode(node)) {
-      const literal = node.argument;
-      if (ts.isLiteralTypeNode(literal) && ts.isStringLiteral(literal.literal)) {
-        record(node, literal.literal.text, true);
-      }
-    }
-
-    // A runtime `import()` is always a value import, and a computed argument
-    // cannot be checked, so both are rejected outright.
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const [argument] = node.arguments;
-      const importPath =
-        argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
-      const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      violations.push({
-        path: file.path,
-        line: line + 1,
-        column: character + 1,
-        message: `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
-      });
-    }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(source);
-  return violations;
-}
-
-/**
- * Return true when an import or export clause carries only types.
- *
- * @example
- * ```ts
- * // import type { A } from "./x";      -> true
- * // import { type A } from "./x";      -> true  (all named bindings type-only)
- * // import { A } from "./x";           -> false
- * // export type { A } from "./x";      -> true
- * // export { A } from "./x";           -> false
- * ```
- */
-function isTypeOnlyStatement(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
-  if (ts.isImportDeclaration(node)) {
-    return isTypeOnlyImport(node);
-  }
-
-  if (node.isTypeOnly) {
-    return true;
-  }
-
-  const clause = node.exportClause;
-  if (clause === undefined || !ts.isNamedExports(clause) || clause.elements.length === 0) {
-    // An empty `export {} from "x";` is likewise kept at runtime.
-    return false;
-  }
-
-  return clause.elements.every((element) => element.isTypeOnly);
-}
-
-/**
- * Return true when an import declaration binds types only.
- *
- * A default binding (`clause.name`) is a runtime value even when every named
- * binding is type-only, so it has to be checked separately.
- *
- * @example
- * ```ts
- * // import type { Foo } from "./x";        -> true
- * // import Default, { type Foo } from "./x"; -> false
- * // import "./side-effect";                 -> false
- * ```
- */
-function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
-  const clause = node.importClause;
-  if (clause === undefined) {
-    // A side-effect import (`import "x";`) carries no bindings and is a value import.
-    return false;
-  }
-
-  if (clause.isTypeOnly) {
-    return true;
-  }
-
-  // A default binding is a value binding, regardless of the named bindings.
-  if (clause.name !== undefined) {
-    return false;
-  }
-
-  const bindings = clause.namedBindings;
-  if (bindings === undefined) {
-    return false;
-  }
-
-  // An empty clause is not "all types": `every` would accept it vacuously, but
-  // `verbatimModuleSyntax` keeps `import {} from "x";` at runtime.
-  if (!ts.isNamedImports(bindings) || bindings.elements.length === 0) {
-    return false;
-  }
-
-  return bindings.elements.every((element) => element.isTypeOnly);
-}
-
-/**
- * Describe why one import specifier violates the seam, or `null` when it is fine.
- *
- * @example
- * ```ts
- * describeImportViolation("src/domain/ports/clock.ts", "pure-rand", true);
- * // 'imports third-party package "pure-rand"; ...'
- * ```
- */
-function describeImportViolation(
-  sourcePath: string,
-  importPath: string,
-  isTypeOnly: boolean,
-): string | null {
-  if (!isTypeOnly) {
-    return `uses a value import of "${importPath}"; guarded domain files must use type-only imports ("import type" / "export type")`;
-  }
-
-  if (importPath.startsWith("@domain/") || importPath === "@domain") {
-    // The alias maps onto `src/domain`, but the captured part may still
-    // traverse out (`@domain/../../scripts/x`), so the same containment check
-    // applies as for a relative import.
-    const remainder = importPath === "@domain" ? "" : importPath.slice("@domain/".length);
-    const resolved = posix.normalize(posix.join("src/domain", remainder));
-    return isInsideDomain(resolved)
-      ? null
-      : `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
-  }
-
-  if (importPath.startsWith(".")) {
-    const resolved = posix.normalize(posix.join(posix.dirname(sourcePath), importPath));
-    return isInsideDomain(resolved)
-      ? null
-      : `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
-  }
-
-  return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
-}
-
-/** Return true when a repository path is the domain root or lives beneath it. */
-function isInsideDomain(repositoryPath: string): boolean {
-  return repositoryPath === "src/domain" || repositoryPath.startsWith("src/domain/");
-}
-
-/**
- * Render one violation in `path:line:column message` form for CLI output.
- *
- * @param violation - Violation to render.
- * @returns The formatted diagnostic string.
- *
- * @example
- * ```ts
- * formatViolation({ path: "src/domain/ports/a.ts", line: 1, column: 2, message: "x" });
- * // "src/domain/ports/a.ts:1:2 x"
- * ```
- */
-export function formatViolation(violation: DomainPlaceholderViolation): string {
-  return `${violation.path}:${violation.line}:${violation.column} ${violation.message}`;
 }

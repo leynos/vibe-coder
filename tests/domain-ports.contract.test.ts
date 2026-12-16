@@ -212,6 +212,7 @@ describe("GameStateRepository", () => {
       runId: id,
       tick: tickIndex(10),
       createdAt: isoTimestamp("2026-12-16T00:00:00.000Z"),
+      lastAppliedSequence: 5,
       state,
     });
     await repository.appendEvents([
@@ -223,6 +224,9 @@ describe("GameStateRepository", () => {
     const replayed = await repository.eventsSince(id, 1);
 
     expect(latest?.tick).toBe(tickIndex(10));
+    // The cursor survives the snapshot, so replay after a restart needs no
+    // in-memory state.
+    expect(latest?.lastAppliedSequence).toBe(5);
     expect(replayed).toHaveLength(1);
     expect(replayed[0]?.sequence).toBe(1);
     expect(await repository.load(id)).toBe(state);

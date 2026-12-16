@@ -9,10 +9,14 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   findDomainPlaceholderViolations,
   formatViolation,
+  getDomainSourceFiles,
   main,
   PLACEHOLDER_BUDGET,
 } from "../scripts/check-domain-placeholders";
@@ -223,6 +227,31 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     expect(messages[0]).toContain("type-only");
   });
 
+  it("rejects an inline type-specifier import, which still emits a runtime import", () => {
+    const messages = messagesFor('import { type Seed } from "./branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("rejects an inline type-specifier re-export", () => {
+    const messages = messagesFor('export { type Seed } from "./branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("rejects a type-only import-equals require of a third-party package", () => {
+    const messages = messagesFor('import type TS = require("typescript");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("typescript");
+  });
+
+  it("accepts a type-only import-equals of a domain module", () => {
+    expect(messagesFor('import type B = require("./branded");', 0)).toHaveLength(0);
+  });
+
   it("rejects a runtime import() call", () => {
     const messages = messagesFor('export const load = () => import("./branded");', 0);
 
@@ -342,6 +371,33 @@ describe("main", () => {
     });
 
     expect(exitCode).toBe(0);
+  });
+});
+
+describe("getDomainSourceFiles", () => {
+  it("discovers every TypeScript source extension, not only .ts", () => {
+    const root = mkdtempSync(join(tmpdir(), "domain-guard-"));
+    try {
+      for (const name of ["a.ts", "b.tsx", "c.mts", "d.cts"]) {
+        mkdirSync(join(root, "src/domain/model"), { recursive: true });
+        writeFileSync(join(root, "src/domain/model", name), "export type X = string;\n");
+      }
+      mkdirSync(join(root, "src/app"), { recursive: true });
+      writeFileSync(join(root, "src/app/outside.ts"), "export type X = string;\n");
+
+      const discovered = getDomainSourceFiles(root)
+        .map((file) => file.path)
+        .sort();
+
+      expect(discovered).toEqual([
+        "src/domain/model/a.ts",
+        "src/domain/model/b.tsx",
+        "src/domain/model/c.mts",
+        "src/domain/model/d.cts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
