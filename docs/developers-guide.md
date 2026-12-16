@@ -411,6 +411,9 @@ application needs from infrastructure — not how that infrastructure works.
 
 ```typescript
 // src/domain/ports/game-state-repository.ts
+import type { RunId } from "@domain/model/branded";
+import type { RunState, RunSummary } from "@domain/model/placeholders";
+
 export interface RunIndex {
   readonly save: (run: RunState) => Promise<void>;
   readonly load: (id: RunId) => Promise<RunState | undefined>;
@@ -418,7 +421,8 @@ export interface RunIndex {
 }
 
 // SnapshotStore covers point reads by [runId, tick]; EventLog covers the
-// append-only, ordered event stream. One adapter implements all three.
+// append-only, ordered event stream. Both are declared in this same file; one
+// adapter implements all three.
 export type GameStateRepository = RunIndex & SnapshotStore & EventLog;
 ```
 
