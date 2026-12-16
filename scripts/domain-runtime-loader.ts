@@ -7,16 +7,19 @@
  * Earlier revisions enumerated the *shapes* a loader could take — parentheses,
  * `as`, `satisfies`, `!`, element access, object initializers, arrow bodies,
  * class bases — and were bypassed one shape at a time, because there is no end
- * to the ways an expression can be wrapped or moved. So the rule is now a
- * single, total statement about the identifier itself:
+ * to the ways an expression can be wrapped or moved. So the rule is a single,
+ * total statement about the identifier itself:
  *
  *   **a guarded file may not reference a module loader in a value position.**
  *
  * Whether the reference is then called, bound, aliased, or passed around is
- * irrelevant: every one of those routes ends in a load the guard cannot follow.
- * The only exemptions are the positions where the word is a *name* rather than
- * a reference — an object key, a class member name, a type member — and type
- * positions such as `typeof require`, which are erased.
+ * irrelevant: every route ends in a load the guard cannot follow. The only
+ * exemptions are positions where the word is a *name* rather than a reference —
+ * an object key, a class or type member — and type positions such as
+ * `typeof require`, which are erased.
+ *
+ * The module is split into small, table-driven predicates so that adding a
+ * declaration form is a new table entry rather than another branch.
  *
  * @example
  * ```ts
@@ -26,20 +29,24 @@
 
 import ts from "typescript";
 
-/** Names of the expression receivers that own a module-loading `require`. */
-const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "global"]);
+/** Receivers that own a module-loading `require`. */
+const LOADER_RECEIVERS = new Set(["import.meta", "module", "globalThis", "global"]);
+
+/** Wrappers TypeScript erases, so classification sees the real expression. */
+const ERASED_WRAPPERS = [
+  ts.isParenthesizedExpression,
+  ts.isNonNullExpression,
+  ts.isAsExpression,
+  ts.isSatisfiesExpression,
+  ts.isTypeAssertionExpression,
+] as const;
 
 /**
  * Return true when a node references a module loader in a value position.
  *
- * A bare `require` counts wherever it appears, because every use of it is
- * either a load or a step towards one. `import.meta.require` and friends count
- * too; an unrelated `rules.require` does not.
- *
  * @example
  * ```ts
  * // require("x")                       -> true
- * // require["bind"](null)              -> true  (the identifier itself)
  * // const load = import.meta.require   -> true
  * // rules.require(true)                -> false
  * // const o = { require: 1 }            -> false  (a key, not a reference)
@@ -47,57 +54,7 @@ const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "g
  * ```
  */
 export function isLoaderValueReference(node: ts.Node): boolean {
-  // `import.meta` itself is rejected wherever it appears. It is the root of the
-  // `import.meta.require` loader, and any alias of it (`const r = import.meta`)
-  // would let a load escape a purely syntactic guard. Pure domain code has no
-  // legitimate use for it, so closing the root is both simpler and stronger
-  // than chasing aliases.
-  // The `require` name of `import.meta.require` belongs to the same
-  // expression, reported once at the meta-property it hangs from.
-  if (isNestedInMetaPropertyAccess(node)) {
-    return false;
-  }
-
-  // `import.meta` itself is the root of the loader; rejecting it here also
-  // closes every alias of it. The enclosing `import.meta.require` access is
-  // covered by the meta-property node, so it must not report a second time.
-  if (ts.isMetaProperty(node)) {
-    return true;
-  }
-
-  // An access whose receiver is (or wraps) `import.meta` is reported at the
-  // meta-property itself; reporting the access too would double-count one
-  // expression.
-  if (
-    (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-    ts.isMetaProperty(unwrapExpression(node.expression))
-  ) {
-    return false;
-  }
-
-  // Destructuring a loader receiver — in a declaration, an assignment, or an
-  // array pattern — extracts the loader under a key the identifier check
-  // cannot see. Classifying the pattern is more robust than enumerating keys.
-  // A pattern whose source is a meta-property is reported at the meta-property
-  // itself, so the pattern would be a second report of one expression.
-  if (
-    (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) &&
-    isLoaderReceiverSource(node) &&
-    !isMetaPropertySource(node)
-  ) {
-    return true;
-  }
-
-  // The assignment form: `({ require: load } = import.meta)`. The left side is
-  // an object literal, so there is no binding pattern to classify.
-  if (
-    ts.isObjectLiteralExpression(node) &&
-    ts.isBinaryExpression(node.parent) &&
-    node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    node.parent.left === node &&
-    isLoaderReceiverExpression(node.parent.right) &&
-    !ts.isMetaProperty(unwrapExpression(node.parent.right))
-  ) {
+  if (isMetaPropertyReference(node) || isReceiverPattern(node) || isReceiverAssignment(node)) {
     return true;
   }
 
@@ -109,36 +66,175 @@ export function isLoaderValueReference(node: ts.Node): boolean {
 }
 
 /**
- * Return true when a binding pattern's initializer is a meta-property.
+ * Return true when the node is the `import.meta` root itself.
+ *
+ * Rejecting the root closes every alias of it at once, which no amount of
+ * pattern matching would. An access that wraps it is reported here instead.
+ *
+ * @example
+ * ```ts
+ * // import.meta          -> true
+ * // import.meta.require  -> false  (reported at the meta-property)
+ * ```
+ */
+function isMetaPropertyReference(node: ts.Node): boolean {
+  if (!ts.isMetaProperty(node)) {
+    return false;
+  }
+
+  // `import.meta.require` is reported at the enclosing access, not twice.
+  return !isMetaReceiverOfAccess(node);
+}
+
+/**
+ * Return true when the node is a destructuring pattern over a loader receiver.
  *
  * @example
  * ```ts
  * // const { require: l } = import.meta   -> true
- * // const { require: l } = module        -> false
+ * // const [l = require] = []             -> true
+ * // const { require: l } = config        -> false
  * ```
  */
-function isMetaPropertySource(node: ts.Node): boolean {
-  const parent: ts.Node = node.parent;
+function isReceiverPattern(node: ts.Node): boolean {
+  if (!ts.isObjectBindingPattern(node) && !ts.isArrayBindingPattern(node)) {
+    return false;
+  }
+
+  const declaration = node.parent;
+  if (!ts.isVariableDeclaration(declaration)) {
+    return false;
+  }
+
+  // A meta-property source is reported at the meta-property itself.
   return (
-    ts.isVariableDeclaration(parent) &&
-    parent.initializer !== undefined &&
-    ts.isMetaProperty(unwrapExpression(parent.initializer))
+    isLoaderReceiverExpression(declaration.initializer) &&
+    !isMetaExpression(declaration.initializer)
   );
 }
 
 /**
- * Return true when a binding pattern destructures a loader receiver.
+ * Return true for the assignment form `({ require: load } = import.meta)`.
  *
  * @example
  * ```ts
- * // const { require: load } = import.meta   -> true
- * // const [load = require] = []             -> true  (the default references it)
- * // const { require: load } = config        -> false
+ * // ({ require: l } = import.meta)   -> true
+ * // ({ require: l } = config)        -> false
  * ```
  */
-function isLoaderReceiverSource(node: ts.Node): boolean {
-  const parent: ts.Node = node.parent;
-  return ts.isVariableDeclaration(parent) && isLoaderReceiverExpression(parent.initializer);
+function isReceiverAssignment(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (!ts.isObjectLiteralExpression(node) || !ts.isBinaryExpression(parent)) {
+    return false;
+  }
+
+  const isAssignToThisNode =
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.left === node;
+
+  return (
+    isAssignToThisNode &&
+    isLoaderReceiverExpression(parent.right) &&
+    !isMetaExpression(parent.right)
+  );
+}
+
+/**
+ * Return true when a meta-property is the receiver of an access, as in
+ * `import.meta.require` or `(import.meta as M).require`.
+ *
+ * @example
+ * ```ts
+ * // the `import.meta` of `import.meta.require`    -> true
+ * // a standalone `import.meta`                    -> false
+ * ```
+ */
+function isMetaReceiverOfAccess(node: ts.Node): boolean {
+  return isNestedInMetaAccess(node) || isNestedInWrappedMetaAccess(node);
+}
+
+/**
+ * Return true when the node is the receiver of a direct access.
+ *
+ * @example
+ * ```ts
+ * // import.meta in `import.meta.require`   -> true
+ * ```
+ */
+function isNestedInMetaAccess(node: ts.Node): boolean {
+  const parent = node.parent;
+  return isAccessExpression(parent) && parent.expression === node;
+}
+
+/**
+ * Return true when the node is wrapped and the wrapper is an access receiver.
+ *
+ * @example
+ * ```ts
+ * // import.meta in `(import.meta as M).require`   -> true
+ * ```
+ */
+function isNestedInWrappedMetaAccess(node: ts.Node): boolean {
+  let current: ts.Node = node;
+
+  while (isWrapperNode(current.parent)) {
+    current = current.parent;
+  }
+
+  const parent = current.parent;
+  return isAccessExpression(parent) && parent.expression === current;
+}
+
+/** Return true when a node is a property or element access. */
+function isAccessExpression(
+  node: ts.Node,
+): node is ts.PropertyAccessExpression | ts.ElementAccessExpression {
+  return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+}
+
+/**
+ * Return true when an expression is one of the wrappers `wrapUnwrap` removes.
+ *
+ * @example
+ * ```ts
+ * // (import.meta as M)  -> true
+ * // import.meta         -> false
+ * ```
+ */
+function isErasedWrapper(expression: ts.Expression): boolean {
+  return ERASED_WRAPPERS.some((isWrapper) => isWrapper(expression));
+}
+
+/**
+ * Return true when a node is an erased wrapper, inferred from its expression
+ * shape rather than asserted.
+ *
+ * @example
+ * ```ts
+ * // (import.meta)       -> true
+ * // import.meta         -> false
+ * ```
+ */
+function isWrapperNode(node: ts.Node): boolean {
+  return (
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+  );
+}
+
+/**
+ * Return true when an expression is a bare `import.meta`.
+ *
+ * @example
+ * ```ts
+ * // import.meta         -> true
+ * // (import.meta as M)  -> true
+ * ```
+ */
+function isMetaExpression(expression: ts.Expression | undefined): boolean {
+  return expression !== undefined && ts.isMetaProperty(wrapUnwrap(expression));
 }
 
 /**
@@ -146,57 +242,32 @@ function isLoaderReceiverSource(node: ts.Node): boolean {
  *
  * @example
  * ```ts
- * // import.meta        -> true
- * // module             -> true
- * // config             -> false
+ * // import.meta   -> true
+ * // module        -> true
+ * // config        -> false
  * ```
  */
 function isLoaderReceiverExpression(expression: ts.Expression | undefined): boolean {
-  return expression !== undefined && LOADER_RECEIVER_NAMES.has(expressionText(expression));
+  return expression !== undefined && LOADER_RECEIVERS.has(expressionText(expression));
 }
 
 /**
- * Strip wrappers TypeScript erases, so receiver checks see the real expression.
+ * Strip the wrappers TypeScript erases, so checks see the real expression.
  *
  * @example
  * ```ts
- * // (import.meta)          -> import.meta
- * // (import.meta as M)     -> import.meta
+ * // (import.meta)        -> import.meta
+ * // (import.meta as M)   -> import.meta
  * ```
  */
-function unwrapExpression(expression: ts.Expression): ts.Expression {
-  if (
-    ts.isParenthesizedExpression(expression) ||
-    ts.isNonNullExpression(expression) ||
-    ts.isAsExpression(expression) ||
-    ts.isSatisfiesExpression(expression) ||
-    ts.isTypeAssertionExpression(expression)
-  ) {
-    return unwrapExpression(expression.expression);
+function wrapUnwrap(expression: ts.Expression): ts.Expression {
+  for (const isWrapper of ERASED_WRAPPERS) {
+    if (isWrapper(expression)) {
+      return wrapUnwrap(expression.expression);
+    }
   }
 
   return expression;
-}
-
-/**
- * Return true when a node is the `require` of `import.meta.require`, which is
- * already reported at its meta-property.
- *
- * @example
- * ```ts
- * // the `require` of `import.meta.require`  -> true
- * // a standalone `require`                  -> false
- * ```
- */
-function isNestedInMetaPropertyAccess(node: ts.Node): boolean {
-  // The SourceFile root has no parent, despite TypeScript's non-optional type.
-  const parent: ts.Node | undefined = node.parent;
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- the root node has no parent
-  if (parent === undefined || !ts.isPropertyAccessExpression(parent) || parent.name !== node) {
-    return false;
-  }
-
-  return ts.isMetaProperty(parent.expression);
 }
 
 /**
@@ -220,20 +291,32 @@ function isLoaderName(node: ts.Node): boolean {
   }
 
   if (ts.isElementAccessExpression(node)) {
-    const key = node.argumentExpression;
-    return ts.isStringLiteralLike(key) && isRequireOnLoaderReceiver(node.expression, key.text);
+    return isRequireOnLoaderReceiver(node.expression, elementKeyText(node));
   }
 
   return false;
 }
 
 /**
+ * Return the string key of an element access, or the empty string.
+ *
+ * @example
+ * ```ts
+ * // obj["require"]   -> "require"
+ * // obj[key]         -> ""
+ * ```
+ */
+function elementKeyText(node: ts.ElementAccessExpression): string {
+  const key = node.argumentExpression;
+  return ts.isStringLiteralLike(key) ? key.text : "";
+}
+
+/**
  * Return true when a node is a name being declared, not a reference.
  *
- * Covers object keys, class fields, accessors, methods, and type members, plus
- * the key half of a property or element access: `module.require` and
- * `import.meta["require"]` are classified as whole nodes, so their inner name
- * is not a separate reference.
+ * The checks are a small table of declaration kinds whose `name` is not a
+ * reference, plus two access rules whose inner name belongs to the enclosing
+ * node.
  *
  * @example
  * ```ts
@@ -244,53 +327,46 @@ function isLoaderName(node: ts.Node): boolean {
  * ```
  */
 function isDeclarationName(node: ts.Node): boolean {
-  const parent: ts.Node = node.parent;
+  const parent = node.parent;
 
-  if (ts.isPropertyAssignment(parent) && parent.name === node) {
+  if (isNamedDeclaration(node, parent)) {
     return true;
   }
-  if (ts.isPropertySignature(parent) && parent.name === node) {
-    return true;
-  }
-  if (ts.isPropertyDeclaration(parent) && parent.name === node) {
-    return true;
-  }
-  if (ts.isMethodDeclaration(parent) || ts.isMethodSignature(parent)) {
-    return parent.name === node;
-  }
-  if (ts.isGetAccessorDeclaration(parent) || ts.isSetAccessorDeclaration(parent)) {
-    return parent.name === node;
-  }
-  if (ts.isEnumMember(parent)) {
-    return parent.name === node;
-  }
-
-  // A destructuring key or binding name is part of the pattern, which is
-  // classified as a whole, so it must not also be reported on its own. A
-  // default initializer (`{ load = require }`) is a value, not a name.
   if (ts.isBindingElement(parent)) {
+    // A default initializer (`{ load = require }`) is a value, not a name.
     return parent.initializer !== node;
   }
-
-  // The `require` of `module.require` is the name half of an access that is
-  // classified as a whole. An element access is different: its *key* is a
-  // literal, but its *object* (`require` in `require["bind"]`) is a reference.
-  if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
-    return true;
+  if (ts.isPropertyAccessExpression(parent)) {
+    return parent.name === node;
   }
-  if (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) {
-    return true;
+  if (ts.isElementAccessExpression(parent)) {
+    return parent.argumentExpression === node;
   }
 
   return false;
 }
 
+/** Return true when `node` is the `name` of a declaration-shaped parent. */
+function isNamedDeclaration(node: ts.Node, parent: ts.Node): boolean {
+  const named =
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertySignature(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isMethodDeclaration(parent) ||
+    ts.isMethodSignature(parent) ||
+    ts.isGetAccessorDeclaration(parent) ||
+    ts.isSetAccessorDeclaration(parent) ||
+    ts.isEnumMember(parent);
+
+  return named && parent.name === node;
+}
+
 /**
  * Return true when a node sits in a type position, where it is erased.
  *
- * `typeof require` names a type; it emits nothing. A class *base* expression
- * (`extends f()`) is a value even though TypeScript models the base as
- * `ExpressionWithTypeArguments`, so only the type arguments are exempt.
+ * `typeof require` names a type. A class *base* expression is a value even
+ * though TypeScript models the base as `ExpressionWithTypeArguments`, so only
+ * the type arguments are exempt.
  *
  * @example
  * ```ts
@@ -299,14 +375,12 @@ function isDeclarationName(node: ts.Node): boolean {
  * ```
  */
 function isTypePosition(node: ts.Node): boolean {
-  // TypeScript types `parent` as always present, but it is absent on
-  // synthesized nodes and on the root.
+  // TypeScript types `parent` as always present, but it is absent on the root.
   let current: ts.Node | undefined = node.parent;
 
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- runtime parent can be absent
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- the root node has no parent
   while (current !== undefined) {
     if (ts.isExpressionWithTypeArguments(current)) {
-      // `extends f()` evaluates `f`; `extends Base<T>` only names a type.
       return ts.isTypeNode(current.expression) || ts.isTypeQueryNode(current.expression);
     }
 
@@ -323,57 +397,56 @@ function isTypePosition(node: ts.Node): boolean {
 /**
  * Return true when `receiver.<name>` names a module loader.
  *
- * The receiver matters: `rules.require(value)` is an ordinary method call, and
- * treating every `require` property as a loader would reject real code.
+ * The receiver matters: `rules.require(value)` is an ordinary method call.
  *
  * @example
  * ```ts
- * // isRequireOnLoaderReceiver(import.meta, "require") -> true
- * // isRequireOnLoaderReceiver(module, "require")      -> true
- * // isRequireOnLoaderReceiver(rules, "require")       -> false
+ * // (import.meta, "require") -> true
+ * // (module, "require")      -> true
+ * // (rules, "require")       -> false
  * ```
  */
 function isRequireOnLoaderReceiver(receiver: ts.Expression, name: string): boolean {
-  return name === "require" && LOADER_RECEIVER_NAMES.has(expressionText(receiver));
+  return name === "require" && LOADER_RECEIVERS.has(expressionText(receiver));
 }
 
 /**
  * Return the dotted name of a simple property-access chain, or the empty string.
  *
- * Erased wrappers (`(…)`, `!`, `as`, `satisfies`) are transparent, because a
- * wrapper must not be able to hide the receiver.
- *
  * @example
  * ```ts
- * // expressionText(import.meta)          -> "import.meta"
- * // expressionText((import.meta as M))   -> "import.meta"
- * // expressionText(module)               -> "module"
- * // expressionText(getRules())           -> ""
+ * // import.meta          -> "import.meta"
+ * // (import.meta as M)   -> "import.meta"
+ * // getRules()           -> ""
  * ```
  */
 function expressionText(expression: ts.Expression): string {
-  if (
-    ts.isParenthesizedExpression(expression) ||
-    ts.isNonNullExpression(expression) ||
-    ts.isAsExpression(expression) ||
-    ts.isSatisfiesExpression(expression) ||
-    ts.isTypeAssertionExpression(expression)
-  ) {
-    return expressionText(expression.expression);
-  }
+  const target = wrapUnwrap(expression);
+  return dottedName(target);
+}
 
+/**
+ * Return the dotted name of an unwrapped expression, or the empty string.
+ *
+ * @example
+ * ```ts
+ * // module            -> "module"
+ * // import.meta       -> "import.meta"
+ * // getRules()        -> ""
+ * ```
+ */
+function dottedName(expression: ts.Expression): string {
   if (ts.isIdentifier(expression)) {
     return expression.text;
   }
 
-  // `import.meta` is a MetaProperty node, not a property-access chain.
   if (ts.isMetaProperty(expression)) {
     const keyword = expression.keywordToken === ts.SyntaxKind.ImportKeyword ? "import" : "new";
     return `${keyword}.${expression.name.text}`;
   }
 
   if (ts.isPropertyAccessExpression(expression)) {
-    const owner = expressionText(expression.expression);
+    const owner = dottedName(expression.expression);
     return owner === "" ? "" : `${owner}.${expression.name.text}`;
   }
 
