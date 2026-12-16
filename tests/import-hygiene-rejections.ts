@@ -149,4 +149,19 @@ export const importHygieneRejections: readonly ImportHygieneRejection[] = [
     'export class E extends (require.call(null, "x").EventEmitter) {}',
     'runtime loader "require"',
   ],
+  [
+    "a loader destructured in an assignment",
+    'let load: typeof require;\n({ require: load } = import.meta);\nexport const d = load("x");',
+    'runtime loader "require"',
+  ],
+  [
+    "a require used as an object destructuring default",
+    'const { load = require } = {};\nexport const d = load("x");',
+    'runtime loader "require"',
+  ],
+  [
+    "a require used as an array destructuring default",
+    'const [load = require] = [];\nexport const d = load("x");',
+    'runtime loader "require"',
+  ],
 ];

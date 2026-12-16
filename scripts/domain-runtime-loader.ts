@@ -47,9 +47,25 @@ const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "g
  * ```
  */
 export function isLoaderValueReference(node: ts.Node): boolean {
-  // Destructuring a loader receiver (`{ "require": load } = import.meta`)
-  // extracts the loader under a key the per-identifier check cannot see.
-  if (ts.isObjectBindingPattern(node) && isLoaderReceiverObject(node.parent)) {
+  // Destructuring a loader receiver — in a declaration, an assignment, or an
+  // array pattern — extracts the loader under a key the identifier check
+  // cannot see. Classifying the pattern is more robust than enumerating keys.
+  if (
+    (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) &&
+    isLoaderReceiverSource(node)
+  ) {
+    return true;
+  }
+
+  // The assignment form: `({ require: load } = import.meta)`. The left side is
+  // an object literal, so there is no binding pattern to classify.
+  if (
+    ts.isObjectLiteralExpression(node) &&
+    ts.isBinaryExpression(node.parent) &&
+    node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    node.parent.left === node &&
+    isLoaderReceiverExpression(node.parent.right)
+  ) {
     return true;
   }
 
@@ -61,20 +77,37 @@ export function isLoaderValueReference(node: ts.Node): boolean {
 }
 
 /**
- * Return true when a binding element destructures a loader receiver.
+ * Return true when a binding pattern destructures a loader receiver.
  *
  * @example
  * ```ts
  * // const { require: load } = import.meta   -> true
+ * // const [load = require] = []             -> true  (the default references it)
  * // const { require: load } = config        -> false
  * ```
  */
-function isLoaderReceiverObject(node: ts.Node | undefined): boolean {
-  if (node === undefined || !ts.isVariableDeclaration(node) || node.initializer === undefined) {
+function isLoaderReceiverSource(node: ts.Node): boolean {
+  const parent = node.parent;
+
+  if (parent === undefined) {
     return false;
   }
 
-  return LOADER_RECEIVER_NAMES.has(expressionText(node.initializer));
+  return ts.isVariableDeclaration(parent) && isLoaderReceiverExpression(parent.initializer);
+}
+
+/**
+ * Return true when an expression evaluates to a loader receiver.
+ *
+ * @example
+ * ```ts
+ * // import.meta        -> true
+ * // module             -> true
+ * // config             -> false
+ * ```
+ */
+function isLoaderReceiverExpression(expression: ts.Expression | undefined): boolean {
+  return expression !== undefined && LOADER_RECEIVER_NAMES.has(expressionText(expression));
 }
 
 /**
@@ -147,10 +180,11 @@ function isDeclarationName(node: ts.Node): boolean {
     return parent.name === node;
   }
 
-  // A destructuring key is part of the pattern, which is classified as a whole,
-  // so it must not also be reported on its own.
+  // A destructuring key or binding name is part of the pattern, which is
+  // classified as a whole, so it must not also be reported on its own. A
+  // default initializer (`{ load = require }`) is a value, not a name.
   if (ts.isBindingElement(parent)) {
-    return true;
+    return parent.initializer !== node;
   }
 
   // The `require` of `module.require` is the name half of an access that is

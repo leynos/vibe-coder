@@ -341,6 +341,16 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 14 (2 findings, both fixed by closing the category):
+  1. A destructuring default (`{ load = require }`, `[load = require]`) was
+     exempted as a "name" because its parent is a `BindingElement`.
+  2. Assignment destructuring (`({ require: load } = import.meta)`) was not
+     covered, because its left side is an object literal, not a binding pattern.
+  Both are the same category: extracting the loader through a pattern. Rather
+  than add a third key shape, the rule now classifies the *pattern* against a
+  loader receiver, for declaration and assignment forms alike, and exempts only
+  a binding element's actual name or key. Verified across all seven
+  destructuring routes.
 - CodeRabbit round 13 (5 findings, all fixed):
   1. The scan omitted hidden files and directories, so `.hidden.ts` with
      `unknown` was skipped entirely. The glob now sets `dot: true`, with a
