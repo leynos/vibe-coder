@@ -24,11 +24,12 @@
  * // a crash after `appendEvents` would leave events that no snapshot covers.
  * await repository.putSnapshot(initialSnapshot);
  *
- * // Then append before snapshotting: a crash between the two writes must never
- * // leave a snapshot whose `lastAppliedSequence` names an event that was never
- * // persisted.
- * await repository.appendEvents(entries);
+ * // Then append the batch before the snapshot that covers it: a crash between
+ * // the two writes must never leave a snapshot whose `lastAppliedSequence`
+ * // names an event that was never persisted. Later events append as they occur.
+ * await repository.appendEvents(batchCoveredBySnapshot);
  * await repository.putSnapshot(snapshot);
+ * await repository.appendEvents(laterEvents);
  *
  * // The snapshot records how far it had replayed, so a restart needs no
  * // in-memory cursor. `eventsSince` is inclusive, hence the `+ 1`.

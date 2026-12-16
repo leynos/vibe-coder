@@ -211,24 +211,39 @@ describe("GameStateRepository", () => {
 
     await repository.save(state);
 
-    // Append before the snapshot that covers the appended events, which is the
-    // contract the port documents: a crash between the two writes must not
-    // leave a snapshot naming an event that was never persisted.
+    // The contract requires an initial snapshot before the first append, with
+    // cursor 0 (the empty-log sentinel) and the first event at sequence 1.
+    await repository.putSnapshot({
+      runId: id,
+      tick: tickIndex(0),
+      createdAt: isoTimestamp("2026-12-16T00:00:00.000Z"),
+      lastAppliedSequence: 0,
+      state,
+    });
+
+    // Then append before the snapshot that covers the appended events: a crash
+    // between the two writes must not leave a snapshot naming an event that was
+    // never persisted.
     //
     // SAFETY: the placeholders are opaque by design; this fake stores events
     // without inspecting them, which is exactly the adapter's contract.
     await repository.appendEvents([
-      { runId: id, tick: tickIndex(10), sequence: 5, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 7, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(10), sequence: 1, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(11), sequence: 2, event: {} as DomainEvent },
     ]);
     await repository.putSnapshot({
       runId: id,
       tick: tickIndex(10),
-      createdAt: isoTimestamp("2026-12-16T00:00:00.000Z"),
-      lastAppliedSequence: 5,
+      createdAt: isoTimestamp("2026-12-16T00:00:01.000Z"),
+      lastAppliedSequence: 2,
       state,
     });
+
+    // The tail arrives after the snapshot; replay must include it.
+    // SAFETY: the fake stores events without inspecting them.
+    await repository.appendEvents([
+      { runId: id, tick: tickIndex(12), sequence: 3, event: {} as DomainEvent },
+    ]);
 
     const latest = await repository.latestSnapshot(id);
     expect(latest).toBeDefined();
@@ -238,18 +253,19 @@ describe("GameStateRepository", () => {
 
     // The cursor survives the snapshot, so replay after a restart needs no
     // in-memory state.
-    expect(latest.lastAppliedSequence).toBe(5);
+    expect(latest.lastAppliedSequence).toBe(2);
+    expect(latest.tick).toBe(tickIndex(10));
 
-    // Replay resumes at the next unprocessed sequence, and the bound is
-    // inclusive, so 6 is included and 5 — already applied — is not.
+    // Replay resumes at the next unprocessed sequence, so the events already
+    // folded into the snapshot are excluded and only the tail returns.
     const replayed = await repository.eventsSince(id, latest.lastAppliedSequence + 1);
-    expect(replayed.map((entry) => entry.sequence)).toEqual([6, 7]);
+    expect(replayed.map((entry) => entry.sequence)).toEqual([3]);
 
-    // Querying from the cursor value itself proves sequence 5 is really
-    // stored: an `appendEvents` that silently dropped it would return only
-    // [6, 7] here too. It also pins the bound as inclusive.
-    const fromCursor = await repository.eventsSince(id, 5);
-    expect(fromCursor.map((entry) => entry.sequence)).toEqual([5, 6, 7]);
+    // Querying from the cursor value itself pins the bound as inclusive and
+    // proves the applied event is really stored: an `appendEvents` that
+    // silently dropped it would return only [3] here too.
+    const fromCursor = await repository.eventsSince(id, 2);
+    expect(fromCursor.map((entry) => entry.sequence)).toEqual([2, 3]);
 
     expect(await repository.load(id)).toBe(state);
   });
