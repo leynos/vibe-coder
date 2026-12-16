@@ -28,9 +28,10 @@
  *   return; // Nothing persisted yet, so there is no history to replay.
  * }
  *
- * // The cursor is the last sequence this caller persisted, which the contract
- * // keeps outside the snapshot: snapshots are keyed by tick, not by sequence.
- * const tail = await repository.eventsSince(runId, lastPersistedSequence);
+ * // `eventsSince` is inclusive, so the cursor is the *next unprocessed*
+ * // sequence, not the last one handled. Snapshots are keyed by tick, so the
+ * // cursor is tracked by the caller rather than read back from a snapshot.
+ * const tail = await repository.eventsSince(runId, nextUnprocessedSequence);
  * ```
  */
 
@@ -96,8 +97,10 @@ export interface EventLog {
   /**
    * Replay events at or after `fromSequence`.
    *
-   * A `since(sequence)` cursor, not a tick range: replay resumes from the last
-   * sequence it persisted, which is independent of snapshot cadence.
+   * The bound is **inclusive**: `fromSequence` itself is returned. Pass the
+   * *next unprocessed* sequence, not the last one already handled, or that
+   * event is replayed twice. A `since(sequence)` cursor rather than a tick
+   * range keeps replay independent of snapshot cadence.
    */
   readonly eventsSince: (runId: RunId, fromSequence: number) => Promise<readonly EventLogEntry[]>;
 }

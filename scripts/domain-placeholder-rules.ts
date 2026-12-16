@@ -265,6 +265,21 @@ function findImportHygieneViolations(
       }
     }
 
+    // A runtime `import()` is always a value import, and a computed argument
+    // cannot be checked, so both are rejected outright.
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const [argument] = node.arguments;
+      const importPath =
+        argument && ts.isStringLiteralLike(argument) ? argument.text : "a computed specifier";
+      const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      violations.push({
+        path: file.path,
+        line: line + 1,
+        column: character + 1,
+        message: `uses a dynamic import of "${importPath}"; guarded domain files must use type-only static imports`,
+      });
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -294,9 +309,12 @@ function isTypeOnlyStatement(node: ts.ImportDeclaration | ts.ExportDeclaration):
   }
 
   const clause = node.exportClause;
-  return clause !== undefined && ts.isNamedExports(clause)
-    ? clause.elements.every((element) => element.isTypeOnly)
-    : false;
+  if (clause === undefined || !ts.isNamedExports(clause) || clause.elements.length === 0) {
+    // An empty `export {} from "x";` is likewise kept at runtime.
+    return false;
+  }
+
+  return clause.elements.every((element) => element.isTypeOnly);
 }
 
 /**
@@ -333,7 +351,13 @@ function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
     return false;
   }
 
-  return ts.isNamedImports(bindings) && bindings.elements.every((element) => element.isTypeOnly);
+  // An empty clause is not "all types": `every` would accept it vacuously, but
+  // `verbatimModuleSyntax` keeps `import {} from "x";` at runtime.
+  if (!ts.isNamedImports(bindings) || bindings.elements.length === 0) {
+    return false;
+  }
+
+  return bindings.elements.every((element) => element.isTypeOnly);
 }
 
 /**
@@ -355,18 +379,29 @@ function describeImportViolation(
   }
 
   if (importPath.startsWith("@domain/") || importPath === "@domain") {
-    return null;
+    // The alias maps onto `src/domain`, but the captured part may still
+    // traverse out (`@domain/../../scripts/x`), so the same containment check
+    // applies as for a relative import.
+    const remainder = importPath === "@domain" ? "" : importPath.slice("@domain/".length);
+    const resolved = posix.normalize(posix.join("src/domain", remainder));
+    return isInsideDomain(resolved)
+      ? null
+      : `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
   }
 
   if (importPath.startsWith(".")) {
     const resolved = posix.normalize(posix.join(posix.dirname(sourcePath), importPath));
-    if (resolved === "src/domain" || resolved.startsWith("src/domain/")) {
-      return null;
-    }
-    return `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
+    return isInsideDomain(resolved)
+      ? null
+      : `imports "${importPath}" outside src/domain; domain ports and model must not reach into another layer`;
   }
 
   return `imports third-party package "${importPath}"; domain model and port files must not import runtime packages`;
+}
+
+/** Return true when a repository path is the domain root or lives beneath it. */
+function isInsideDomain(repositoryPath: string): boolean {
+  return repositoryPath === "src/domain" || repositoryPath.startsWith("src/domain/");
 }
 
 /**

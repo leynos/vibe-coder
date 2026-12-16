@@ -41,20 +41,24 @@ import {
 } from "@domain/model/branded";
 
 describe("branded primitives", () => {
-  it("constructs each brand through its constructor", () => {
-    const values = [
-      runId("run-1"),
-      seed(42),
-      tickIndex(7),
-      stageId("garage"),
-      assetId("sprite/desk"),
-      isoTimestamp("2026-12-16T00:00:00.000Z"),
-      monotonicMillis(1234),
-      substreamLabel("incidents"),
-    ] as const;
+  // Each constructor is a cast, so the only thing worth asserting is that it
+  // returns its input unchanged. A table keeps every brand covered.
+  const constructorCases = [
+    ["runId", runId, "run-1"],
+    ["seed", seed, 42],
+    ["tickIndex", tickIndex, 7],
+    ["stageId", stageId, "garage"],
+    ["assetId", assetId, "sprite/desk"],
+    ["isoTimestamp", isoTimestamp, "2026-12-16T00:00:00.000Z"],
+    ["monotonicMillis", monotonicMillis, 1234],
+    ["substreamLabel", substreamLabel, "incidents"],
+  ] as const;
 
-    expect(values).toHaveLength(8);
-  });
+  for (const [name, construct, input] of constructorCases) {
+    it(`${name} returns its input unchanged`, () => {
+      expect(construct(input as never)).toBe(input as never);
+    });
+  }
 
   it("keeps a brand assignable to its underlying primitive", () => {
     const asString: string = runId("run-1");

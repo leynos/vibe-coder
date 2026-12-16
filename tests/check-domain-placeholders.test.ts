@@ -223,6 +223,51 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     expect(messages[0]).toContain("type-only");
   });
 
+  it("rejects a runtime import() call", () => {
+    const messages = messagesFor('export const load = () => import("./branded");', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("dynamic import");
+  });
+
+  it("rejects a computed runtime import() call", () => {
+    const messages = messagesFor("export const load = (p: string) => import(p);", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("dynamic import");
+  });
+
+  it("rejects a domain alias that traverses out of src/domain", () => {
+    const messages = messagesFor(
+      'import type { X } from "@domain/../../scripts/import-boundaries";',
+      0,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("outside src/domain");
+  });
+
+  it("rejects a relative import that escapes src/domain", () => {
+    const messages = messagesFor('import type { X } from "../../scripts/x";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("outside src/domain");
+  });
+
+  it("rejects an empty named import, which verbatimModuleSyntax keeps at runtime", () => {
+    const messages = messagesFor('import {} from "./branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("rejects an empty named re-export", () => {
+    const messages = messagesFor('export {} from "./branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
   it("accepts type-only imports from the domain alias and relative paths", () => {
     expect(
       messagesFor(

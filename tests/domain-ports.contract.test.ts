@@ -300,15 +300,14 @@ describe("strict-mode pins", () => {
   });
 
   it("keeps property-style members contravariant under strictFunctionTypes", () => {
-    type Sink = { readonly emit: (event: { readonly tag: string }) => void };
-
-    const wide: Sink = { emit: () => {} };
+    const wide: AudioEventSink = { emit: () => {} };
 
     expect(wide).toBeDefined();
 
-    // A method-style declaration would allow this unsound override; a
-    // property-style one does not.
-    const narrow: Sink = {
+    // Checked against the exported port, not a local stand-in: if
+    // `AudioEventSink.emit` ever became method-syntax, this would start
+    // compiling and the `@ts-expect-error` would report itself as unused.
+    const narrow: AudioEventSink = {
       // @ts-expect-error: an adapter may not narrow the parameter type.
       emit: (_event: { readonly tag: "commit" }) => {},
     };

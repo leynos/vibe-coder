@@ -253,6 +253,25 @@ M4 evidence (2026-12-16):
   9. Missing `@example` blocks on the rule helpers, against the project's
      documentation convention.
 - Verified-and-rejected: none. Every finding reproduced against the code.
+- CodeRabbit round 2 (6 findings, all reproduced, all fixed):
+  1. Runtime `import()` calls escaped the import rule. `CallExpression` with an
+     `ImportKeyword` callee is now rejected, including computed arguments.
+  2. A `@domain/` alias could still traverse out (`@domain/../../scripts/x`).
+     Alias specifiers now go through the same containment check as relative
+     ones.
+  3. Empty named clauses (`import {} from "x"`) passed as type-only because
+     `every` is vacuously true; `verbatimModuleSyntax` keeps them at runtime.
+     Both the import and export paths now require at least one specifier.
+  4. `eventsSince` is inclusive but the docs said to resume from the last
+     handled sequence, which would replay one event. The docs and example now
+     use the next unprocessed sequence.
+  5. The contravariance test used a local type, so method syntax on the real
+     `AudioEventSink` would not have been caught. It now assigns against the
+     exported port; switching `emit` to method syntax was confirmed to make the
+     `@ts-expect-error` unused.
+  6. Constructor tests only checked arity, so a constant-returning constructor
+     passed. They are now a table asserting each returns its input; making
+     `seed` return a constant was confirmed to fail.
 - `tokens/dist/` is gitignored build output. A fresh worktree has no
   `tokens/dist/tokens.css`, and the Vite dev server then serves a
   `vite-error-overlay` that fails the e2e a11y assertion. Running
