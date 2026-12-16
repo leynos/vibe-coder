@@ -37,6 +37,17 @@ type RecordImport = (node: ts.Node, importPath: string, isTypeOnly: boolean) => 
 type RecordDirect = (node: ts.Node, message: string) => void;
 
 /**
+ * The two ways a rule reports a finding, grouped so each rule takes one
+ * context argument instead of growing its parameter list.
+ */
+interface Rules {
+  /** Report a bad specifier, with its type-only classification. */
+  readonly record: RecordImport;
+  /** Report a node-level finding with a fixed message. */
+  readonly recordDirect: RecordDirect;
+}
+
+/**
  * Report imports and re-exports that break the domain seam.
  *
  * @param file - Source file being inspected.
@@ -76,12 +87,14 @@ export function findImportHygieneViolations(
   // Each route is checked by its own small predicate, so adding a route does
   // not deepen this traversal.
   const inspect = (node: ts.Node): void => {
-    inspectStaticDeclaration(node, record);
-    inspectImportType(node, record);
-    inspectImportEquals(node, record);
-    inspectLoaderReference(node, recordDirect);
-    inspectDynamicImport(node, recordDirect);
+    inspectStaticDeclaration(node, rules);
+    inspectImportType(node, rules);
+    inspectImportEquals(node, rules);
+    inspectLoaderReference(node, rules);
+    inspectDynamicImport(node, rules);
   };
+
+  const rules: Rules = { record, recordDirect };
 
   const visit = (node: ts.Node): void => {
     inspect(node);
@@ -109,7 +122,8 @@ export function findImportHygieneViolations(
 }
 
 /** Record a bad static import or re-export with a literal specifier. */
-function inspectStaticDeclaration(node: ts.Node, record: RecordImport): void {
+function inspectStaticDeclaration(node: ts.Node, rules: Rules): void {
+  const { record } = rules;
   if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) {
     return;
   }
@@ -123,7 +137,8 @@ function inspectStaticDeclaration(node: ts.Node, record: RecordImport): void {
 }
 
 /** Record a bad `typeof import("x")` type expression with a literal specifier. */
-function inspectImportType(node: ts.Node, record: RecordImport): void {
+function inspectImportType(node: ts.Node, rules: Rules): void {
+  const { record } = rules;
   if (!ts.isImportTypeNode(node)) {
     return;
   }
@@ -135,7 +150,8 @@ function inspectImportType(node: ts.Node, record: RecordImport): void {
 }
 
 /** Record a bad `import X = require("x")` declaration. */
-function inspectImportEquals(node: ts.Node, record: RecordImport): void {
+function inspectImportEquals(node: ts.Node, rules: Rules): void {
+  const { record } = rules;
   if (!ts.isImportEqualsDeclaration(node)) {
     return;
   }
@@ -155,7 +171,8 @@ function inspectImportEquals(node: ts.Node, record: RecordImport): void {
 }
 
 /** Record any reference to a runtime loader in a value position. */
-function inspectLoaderReference(node: ts.Node, recordDirect: RecordDirect): void {
+function inspectLoaderReference(node: ts.Node, rules: Rules): void {
+  const { recordDirect } = rules;
   if (isLoaderValueReference(node)) {
     recordDirect(
       node,
@@ -165,7 +182,8 @@ function inspectLoaderReference(node: ts.Node, recordDirect: RecordDirect): void
 }
 
 /** Record a runtime `import()` call, whose specifier may be computed. */
-function inspectDynamicImport(node: ts.Node, recordDirect: RecordDirect): void {
+function inspectDynamicImport(node: ts.Node, rules: Rules): void {
+  const { recordDirect } = rules;
   if (!ts.isCallExpression(node) || node.expression.kind !== ts.SyntaxKind.ImportKeyword) {
     return;
   }
