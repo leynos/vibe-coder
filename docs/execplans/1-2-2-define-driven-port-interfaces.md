@@ -379,6 +379,24 @@ M4 evidence (2026-12-16):
   four findings, plus the eleven rounds' worth of shapes, are now handled by
   one predicate. Verified against 27 distinct routes in a single pass: 18 must
   be rejected, 9 must be accepted, all correct.
+- Decision: the **scope tolerance was breached** and the breach is recorded
+  here rather than treated as if it had not happened. Rationale: the plan's
+  Tolerances set "~20 files or ~700 net lines" before escalation. The delivered
+  change is 29 non-plan files and roughly 3,400 net lines. Three causes, all
+  recorded above: (a) the CodeRabbit review found a genuine, unbounded class of
+  bypass in the placeholder guard across 15 rounds, and the total-rule rewrite
+  plus its regression fixtures account for most of the tooling and test lines;
+  (b) rebasing onto 321 commits of `main` required adapting to Oxlint (Unicorn
+  and Deslop), TypeDoc's zero-tolerance gate, the spelling gate, and the ADR
+  move to `docs/adrs/`, adding comment and doc lines to existing files; (c) the
+  CodeScene remediation split three guard modules, adding file count without
+  adding behaviour. The user's instruction was to continue to completion, so
+  the work continued with the breach disclosed on the PR rather than a silent
+  scope rewrite. The port and model production code itself stayed close to the
+  planned ~700 lines; the overrun is concentrated in the guard's tooling, its
+  tests, and rebase adaptation. Date/Author: 2026-12-17, implementation, in
+  response to the ExecPlan completeness assessment.
+
 - Decision: runtime-loader detection is **total**, not shape-enumerated.
   Rationale: rounds 4 to 11 each surfaced another AST shape that carried a
   loader past the guard — parentheses, `as`, `satisfies`, `!`, element access,
