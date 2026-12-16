@@ -1,0 +1,99 @@
+/**
+ * @file `GameStateRepository` driven port, segregated by concern.
+ *
+ * ADR-004 asks for periodic snapshots plus an append-only event log: fast loads,
+ * replay evidence, and bounded storage growth. Those three concerns have
+ * different access patterns and evolve at different rates, so the port is
+ * segregated rather than monolithic:
+ *
+ * - {@link RunIndex} — the small, stable list of runs.
+ * - {@link SnapshotStore} — point reads by `[runId, tick]`.
+ * - {@link EventLog} — append-only, ordered by a monotonic sequence.
+ *
+ * A single adapter (the Dexie repository, roadmap 1.4.x) implements all three,
+ * and {@link GameStateRepository} composes them. Segregation lets the event-log
+ * API change without a version bump for run-index consumers.
+ *
+ * Everything here is a domain concept: a run id, a tick index, a monotonic
+ * sequence, an opaque snapshot, and a `since(sequence)` cursor. No Dexie
+ * compound keys, schema-version integers, or IndexedDB cursors appear.
+ *
+ * @example
+ * ```ts
+ * await repository.putSnapshot(snapshot);
+ * await repository.appendEvents(entries);
+ * const latest = await repository.latestSnapshot(runId);
+ * const tail = await repository.eventsSince(runId, latest.sequence);
+ * ```
+ */
+
+import type { IsoTimestamp, RunId, TickIndex } from "@domain/model/branded";
+import type { DomainEvent, RunState, RunSummary } from "@domain/model/placeholders";
+
+/** Point-read key for a stored snapshot: one run, one tick. */
+export type SnapshotKey = readonly [runId: RunId, tick: TickIndex];
+
+/** Composite key for one event within a tick's ordered batch. */
+export type EventLogKey = readonly [runId: RunId, tick: TickIndex, sequence: number];
+
+/**
+ * A persisted simulation snapshot.
+ *
+ * `state` is opaque to the port until 1.3.1 defines `RunState`; the adapter
+ * persists it as a blob and never interprets it.
+ */
+export type RunSnapshot = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly createdAt: IsoTimestamp;
+  readonly state: RunState;
+};
+
+/** One persisted domain event. */
+export type EventLogEntry = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly sequence: number;
+  readonly event: DomainEvent;
+};
+
+/** Small, stable run index. */
+export interface RunIndex {
+  /** Create or replace the stored state for a run. */
+  readonly save: (run: RunState) => Promise<void>;
+  /** Load a run's latest state, or `undefined` when it is not saved. */
+  readonly load: (id: RunId) => Promise<RunState | undefined>;
+  /** List the runs available for the archive view. */
+  readonly list: () => Promise<readonly RunSummary[]>;
+}
+
+/** Point-read snapshot store keyed by `[runId, tick]`. */
+export interface SnapshotStore {
+  /** Store one snapshot. Re-putting the same key overwrites it. */
+  readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
+  /** Return the highest-tick snapshot for a run, if any. */
+  readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;
+  /** Return the snapshot at an exact key, if any. */
+  readonly snapshotAt: (key: SnapshotKey) => Promise<RunSnapshot | undefined>;
+}
+
+/** Append-only event log; ordered by monotonic `sequence`. */
+export interface EventLog {
+  /**
+   * Append a batch of events.
+   *
+   * INVARIANT: the log is append-only and monotonic in `sequence`. There is no
+   * update and no delete, so replay can trust that history never rewrites.
+   */
+  readonly appendEvents: (entries: readonly EventLogEntry[]) => Promise<void>;
+  /**
+   * Replay events at or after `fromSequence`.
+   *
+   * A `since(sequence)` cursor, not a tick range: replay resumes from the last
+   * sequence it persisted, which is independent of snapshot cadence.
+   */
+  readonly eventsSince: (runId: RunId, fromSequence: number) => Promise<readonly EventLogEntry[]>;
+}
+
+/** One adapter implements all three concerns. */
+export type GameStateRepository = RunIndex & SnapshotStore & EventLog;

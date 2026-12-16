@@ -143,7 +143,7 @@ Stop and escalate when any of these is breached:
 - [x] M1. Domain model seam: branded primitives + constructors,
   `RandomSourceSnapshot`, `AudioEvent` tag union, opaque aggregate placeholders,
   model barrel. (red → green)
-- [ ] M2. The six port interfaces + `Flushable` capability + ports barrel, with
+- [x] M2. The six port interfaces + `Flushable` capability + ports barrel, with
   implementability, barrel, and strict-mode tests. (red → green)
 - [ ] M3. Documentation: amend ADR-002 with resolved port-contract decisions;
   update `docs/developers-guide.md` port conventions; confirm `docs/users-guide.md`
@@ -181,6 +181,26 @@ M1 evidence (2026-12-16):
 - Deliberate-red check for acceptance: replacing the `RunState` placeholder with
   `unknown` made `bun run lint:domain-placeholders` exit 1; the file was then
   restored.
+
+M2 evidence (2026-12-16):
+
+- Red: `bun test tests/domain-ports.contract.test.ts` failed to resolve the
+  barrel exports (`Module '"@domain/ports"' has no exported member
+  'AssetCatalogue'`, and the rest).
+- Green: 14 contract tests pass; full suite is 163 tests across 22 files.
+- `bun check:types` is clean, so the strict-mode pins hold: both
+  `@ts-expect-error` directives in the "strict-mode pins" suite are live, meaning
+  `exactOptionalPropertyTypes` and `strictFunctionTypes` contravariance are
+  genuinely enforced.
+- Acceptance check: appending `import type { RNG } from "pure-rand"` to
+  `src/domain/ports/clock.ts` made `bun run lint:domain-placeholders` exit 1
+  with `imports third-party package "pure-rand"`; appending
+  `import { db } from "dexie"` made Biome's `noRestrictedImports` fail with
+  `Domain must not import Dexie`. Both files were restored afterwards.
+- Refactor: `scripts/check-domain-placeholders.ts` reached 429 lines, over the
+  repository's 400-line limit, so the rules moved to
+  `scripts/domain-placeholder-rules.ts` (314 lines). The CLI is now 117 lines
+  and re-exports the rules for its tests.
 
 ## Surprises & discoveries
 
