@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections
 `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work
 proceeds.
 
-Status: DRAFT
+Status: APPROVED
 
 ## Purpose / big picture
 
@@ -138,7 +138,7 @@ Stop and escalate when any of these is breached:
 
 ## Progress
 
-- [ ] M0. Tooling guardrails: placeholder-honesty guard + import-guard
+- [x] M0. Tooling guardrails: placeholder-honesty guard + import-guard
   extension, with their own unit tests. (red → green)
 - [ ] M1. Domain model seam: branded primitives + constructors,
   `RandomSourceSnapshot`, `AudioEvent` tag union, opaque aggregate placeholders,
@@ -152,6 +152,20 @@ Stop and escalate when any of these is breached:
   status and outcomes.
 
 (Timestamps to be filled in during execution.)
+
+M0 evidence (2026-12-16):
+
+- Red: `bun test tests/check-domain-placeholders.test.ts` failed with
+  `Cannot find module '../scripts/check-domain-placeholders'` — the exact
+  expected reason (guard absent).
+- Green: 21 tests pass after adding `scripts/check-domain-placeholders.ts`.
+- The guard is AST-based (TypeScript compiler API), so `unknown` in a comment
+  or string does not trigger it.
+- Import hygiene landed in the new guard rather than in
+  `scripts/import-boundaries.ts`: the new script needs a "type-only" concept and
+  a "stays inside `src/domain`" concept that the layer checker does not model,
+  and the plan permits either home provided `bun ff` runs it.
+- The marker budget starts at 0 and rises with M1's placeholders.
 
 ## Surprises & discoveries
 

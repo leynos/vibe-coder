@@ -1,0 +1,267 @@
+/**
+ * @file Tests for the domain placeholder-honesty guard.
+ *
+ * The guard protects the pure domain seam from three failure modes that a
+ * types-only review tends to miss: permissive placeholder types that let
+ * downstream code compile against a lie, unmarked or malformed placeholders
+ * that quietly survive into production, and imports that drag a third-party
+ * runtime package into `domain/model` or `domain/ports`.
+ */
+
+import { describe, expect, it } from "bun:test";
+
+import {
+  findDomainPlaceholderViolations,
+  formatViolation,
+  main,
+  PLACEHOLDER_BUDGET,
+} from "../scripts/check-domain-placeholders";
+import type { SourceFileInput } from "../scripts/import-boundaries";
+
+/**
+ * Build a source-file fixture rooted anywhere in the guarded domain subtree.
+ *
+ * @param sourceText - Source text for the fixture.
+ * @param path - Repository-relative path; defaults to the model placeholders file.
+ * @returns A {@link SourceFileInput} fixture.
+ *
+ * @example
+ * ```ts
+ * buildFile("export type RunState = unknown;");
+ * // { path: "src/domain/model/placeholders.ts", sourceText: "export type RunState = unknown;" }
+ * ```
+ */
+function buildFile(sourceText: string, path = "src/domain/model/placeholders.ts"): SourceFileInput {
+  return { path, sourceText };
+}
+
+/**
+ * Return the guard messages produced for one fixture file.
+ *
+ * @param sourceText - Source text for the fixture.
+ * @param budget - Marker budget; defaults to the checked-in budget.
+ * @param path - Repository-relative path; defaults to the model placeholders file.
+ * @returns The violation messages in report order.
+ *
+ * @example
+ * ```ts
+ * messagesFor("export type RunState = unknown;", 0);
+ * // ["declares a type using \"unknown\" ..."]
+ * ```
+ */
+function messagesFor(
+  sourceText: string,
+  budget = PLACEHOLDER_BUDGET,
+  path = "src/domain/model/placeholders.ts",
+): readonly string[] {
+  return findDomainPlaceholderViolations([buildFile(sourceText, path)], budget).map(
+    (violation) => violation.message,
+  );
+}
+
+describe("findDomainPlaceholderViolations — permissive types", () => {
+  it("rejects an unknown type alias", () => {
+    const messages = messagesFor("export type RunState = unknown;", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"unknown"');
+  });
+
+  it("rejects an any type alias", () => {
+    const messages = messagesFor("export type RunSummary = any;", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"any"');
+  });
+
+  it("rejects a bare Record<string, unknown>", () => {
+    const messages = messagesFor("export type TelemetryEvent = Record<string, unknown>;", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"unknown"');
+  });
+
+  it("rejects an unknown nested inside an otherwise valid alias", () => {
+    const messages = messagesFor(
+      "export type Snapshot = { readonly state: readonly unknown[] };",
+      0,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('"unknown"');
+  });
+
+  it("accepts an opaque placeholder with a string-literal brand", () => {
+    expect(
+      messagesFor(
+        '/** @placeholder:1.3.1 Opaque on purpose. */\nexport type RunState = {\n  readonly __placeholder: "RunState@1.3.1";\n};\n',
+        1,
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe("findDomainPlaceholderViolations — marker honesty", () => {
+  it("rejects a marker without a dotted task id", () => {
+    const messages = messagesFor("/** @placeholder:soon */\nexport type RunState = {};", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("@placeholder");
+  });
+
+  it("rejects a bare @placeholder word", () => {
+    const messages = messagesFor("/** @placeholder */\nexport type RunState = {};", 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("@placeholder");
+  });
+
+  it("rejects a marker count below the checked-in budget", () => {
+    const messages = messagesFor(
+      '/** @placeholder:1.3.1 */\nexport type RunState = { readonly __placeholder: "RunState@1.3.1" };\n',
+      2,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("budget");
+    expect(messages[0]).toContain("2");
+  });
+
+  it("rejects a marker count above the checked-in budget", () => {
+    const messages = messagesFor(
+      [
+        '/** @placeholder:1.3.1 */\nexport type RunState = { readonly __placeholder: "RunState@1.3.1" };',
+        '/** @placeholder:1.3.1 */\nexport type RunSummary = { readonly __placeholder: "RunSummary@1.3.1" };',
+      ].join("\n"),
+      0,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("budget");
+  });
+
+  it("counts markers across every guarded file", () => {
+    const violations = findDomainPlaceholderViolations(
+      [
+        buildFile("/** @placeholder:1.3.1 */\nexport type RunState = {};"),
+        buildFile("/** @placeholder:1.3.1 */\nexport type RunSummary = {};"),
+      ],
+      2,
+    );
+
+    expect(violations).toHaveLength(0);
+  });
+});
+
+describe("findDomainPlaceholderViolations — import hygiene", () => {
+  it("rejects a third-party type import", () => {
+    const messages = messagesFor('import type { RandomGenerator } from "pure-rand";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("pure-rand");
+  });
+
+  it("rejects a node builtin import", () => {
+    const messages = messagesFor('import type { PathLike } from "node:fs";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("node:fs");
+  });
+
+  it("rejects a value import even from the domain", () => {
+    const messages = messagesFor('import { runId } from "@domain/model/branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("rejects a value re-export", () => {
+    const messages = messagesFor('export { runId } from "./branded";', 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("type-only");
+  });
+
+  it("accepts type-only imports from the domain alias and relative paths", () => {
+    expect(
+      messagesFor(
+        [
+          'import type { RunId } from "@domain/model/branded";',
+          'import type { RunState } from "../model/placeholders";',
+          "export type { RunId, RunState };",
+        ].join("\n"),
+        0,
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe("findDomainPlaceholderViolations — scope", () => {
+  it("ignores files outside the guarded domain subtree", () => {
+    expect(
+      messagesFor(
+        'import { db } from "dexie";\nexport type Model = unknown;',
+        0,
+        "src/app/app.tsx",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("guards the ports subtree as well as the model subtree", () => {
+    const messages = messagesFor(
+      'import type { Whatever } from "valibot";',
+      0,
+      "src/domain/ports/clock.ts",
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("valibot");
+  });
+});
+
+describe("formatViolation", () => {
+  it("renders file, line and column before the message", () => {
+    expect(
+      formatViolation({
+        path: "src/domain/model/placeholders.ts",
+        line: 3,
+        column: 14,
+        message: 'declares a type using "unknown"',
+      }),
+    ).toBe('src/domain/model/placeholders.ts:3:14 declares a type using "unknown"');
+  });
+});
+
+describe("main", () => {
+  it("returns 1 and reports each violation when the guard fails", () => {
+    const reported: string[] = [];
+    const exitCode = main({
+      sourceFiles: [buildFile("export type RunState = unknown;")],
+      budget: 0,
+      writeError: (message) => reported.push(message),
+      writeInfo: () => {},
+    });
+
+    expect(exitCode).toBe(1);
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain("unknown");
+  });
+
+  it("returns 0 when the guarded source is clean", () => {
+    const exitCode = main({
+      sourceFiles: [buildFile('import type { RunId } from "@domain/model/branded";')],
+      budget: 0,
+      writeError: () => {},
+      writeInfo: () => {},
+    });
+
+    expect(exitCode).toBe(0);
+  });
+});
+
+describe("PLACEHOLDER_BUDGET", () => {
+  it("is a non-negative integer", () => {
+    expect(Number.isInteger(PLACEHOLDER_BUDGET)).toBe(true);
+    expect(PLACEHOLDER_BUDGET).toBeGreaterThanOrEqual(0);
+  });
+});
