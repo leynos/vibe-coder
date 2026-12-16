@@ -117,7 +117,33 @@ export function findDomainPlaceholderViolations(
     });
   }
 
-  return violations;
+  return dedupeViolations(violations);
+}
+
+/**
+ * Drop findings reported twice at the same location with the same message.
+ *
+ * Overlapping rules (a meta-property and the access that wraps it, for example)
+ * can legitimately reach the same node twice; the report should still name it
+ * once.
+ *
+ * @example
+ * ```ts
+ * dedupeViolations([v, v]); // [v]
+ * ```
+ */
+function dedupeViolations(
+  violations: ReadonlyArray<DomainPlaceholderViolation>,
+): DomainPlaceholderViolation[] {
+  const seen = new Set<string>();
+  return violations.filter((violation) => {
+    const key = `${violation.path}:${violation.line}:${violation.column}:${violation.message}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

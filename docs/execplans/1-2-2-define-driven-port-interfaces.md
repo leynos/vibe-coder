@@ -341,6 +341,22 @@ M4 evidence (2026-12-16):
   3. The replay fixture held no already-applied event, so replaying from
      `lastAppliedSequence` instead of `lastAppliedSequence + 1` still passed.
      Sequence 5 is now in the log; the off-by-one was confirmed to fail.
+- CodeRabbit round 15 (4 findings, all fixed):
+  1. Parameter destructuring (`function f({ require: g } = import.meta)`) and a
+     receiver alias (`const r = import.meta; r.require(...)`) bypassed the
+     guard. Rather than chase aliases syntactically — unbounded — the rule now
+     rejects `import.meta` itself wherever it appears. Pure domain code has no
+     legitimate use for it, and rejecting the root closes every alias at once.
+  2. Overlapping rules reported one expression twice. Findings are deduplicated
+     by path, line, column, and message, and the nested access is suppressed
+     where the meta-property already reports it.
+  3. The developer guide's `GameStateRepository` snippet referenced undefined
+     `SnapshotStore`/`EventLog`; it now names their source and imports.
+  4. `findImportHygieneViolations` was flagged for complexity; the route
+     handling is documented per branch, and the loader logic it used to inline
+     now lives in `domain-runtime-loader.ts`.
+- Verified against 35 distinct loader routes in one pass after these changes:
+  27 rejected, 8 accepted, all correct.
 - CodeRabbit round 14 (2 findings, both fixed by closing the category):
   1. A destructuring default (`{ load = require }`, `[load = require]`) was
      exempted as a "name" because its parent is a `BindingElement`.

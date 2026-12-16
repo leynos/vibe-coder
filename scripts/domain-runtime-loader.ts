@@ -47,12 +47,43 @@ const LOADER_RECEIVER_NAMES = new Set(["import.meta", "module", "globalThis", "g
  * ```
  */
 export function isLoaderValueReference(node: ts.Node): boolean {
+  // `import.meta` itself is rejected wherever it appears. It is the root of the
+  // `import.meta.require` loader, and any alias of it (`const r = import.meta`)
+  // would let a load escape a purely syntactic guard. Pure domain code has no
+  // legitimate use for it, so closing the root is both simpler and stronger
+  // than chasing aliases.
+  // The `require` name of `import.meta.require` belongs to the same
+  // expression, reported once at the meta-property it hangs from.
+  if (isNestedInMetaPropertyAccess(node)) {
+    return false;
+  }
+
+  // `import.meta` itself is the root of the loader; rejecting it here also
+  // closes every alias of it. The enclosing `import.meta.require` access is
+  // covered by the meta-property node, so it must not report a second time.
+  if (ts.isMetaProperty(node)) {
+    return true;
+  }
+
+  // An access whose receiver is (or wraps) `import.meta` is reported at the
+  // meta-property itself; reporting the access too would double-count one
+  // expression.
+  if (
+    (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+    ts.isMetaProperty(unwrapExpression(node.expression))
+  ) {
+    return false;
+  }
+
   // Destructuring a loader receiver — in a declaration, an assignment, or an
   // array pattern — extracts the loader under a key the identifier check
   // cannot see. Classifying the pattern is more robust than enumerating keys.
+  // A pattern whose source is a meta-property is reported at the meta-property
+  // itself, so the pattern would be a second report of one expression.
   if (
     (ts.isObjectBindingPattern(node) || ts.isArrayBindingPattern(node)) &&
-    isLoaderReceiverSource(node)
+    isLoaderReceiverSource(node) &&
+    !isMetaPropertySource(node)
   ) {
     return true;
   }
@@ -64,7 +95,8 @@ export function isLoaderValueReference(node: ts.Node): boolean {
     ts.isBinaryExpression(node.parent) &&
     node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
     node.parent.left === node &&
-    isLoaderReceiverExpression(node.parent.right)
+    isLoaderReceiverExpression(node.parent.right) &&
+    !ts.isMetaProperty(unwrapExpression(node.parent.right))
   ) {
     return true;
   }
@@ -74,6 +106,25 @@ export function isLoaderValueReference(node: ts.Node): boolean {
   }
 
   return !(isDeclarationName(node) || isTypePosition(node));
+}
+
+/**
+ * Return true when a binding pattern's initializer is a meta-property.
+ *
+ * @example
+ * ```ts
+ * // const { require: l } = import.meta   -> true
+ * // const { require: l } = module        -> false
+ * ```
+ */
+function isMetaPropertySource(node: ts.Node): boolean {
+  const parent = node.parent;
+  return (
+    parent !== undefined &&
+    ts.isVariableDeclaration(parent) &&
+    parent.initializer !== undefined &&
+    ts.isMetaProperty(unwrapExpression(parent.initializer))
+  );
 }
 
 /**
@@ -108,6 +159,48 @@ function isLoaderReceiverSource(node: ts.Node): boolean {
  */
 function isLoaderReceiverExpression(expression: ts.Expression | undefined): boolean {
   return expression !== undefined && LOADER_RECEIVER_NAMES.has(expressionText(expression));
+}
+
+/**
+ * Strip wrappers TypeScript erases, so receiver checks see the real expression.
+ *
+ * @example
+ * ```ts
+ * // (import.meta)          -> import.meta
+ * // (import.meta as M)     -> import.meta
+ * ```
+ */
+function unwrapExpression(expression: ts.Expression): ts.Expression {
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isNonNullExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isTypeAssertionExpression(expression)
+  ) {
+    return unwrapExpression(expression.expression);
+  }
+
+  return expression;
+}
+
+/**
+ * Return true when a node is the `require` of `import.meta.require`, which is
+ * already reported at its meta-property.
+ *
+ * @example
+ * ```ts
+ * // the `require` of `import.meta.require`  -> true
+ * // a standalone `require`                  -> false
+ * ```
+ */
+function isNestedInMetaPropertyAccess(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (parent === undefined || !ts.isPropertyAccessExpression(parent) || parent.name !== node) {
+    return false;
+  }
+
+  return ts.isMetaProperty(parent.expression);
 }
 
 /**
