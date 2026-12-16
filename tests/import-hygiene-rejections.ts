@@ -145,6 +145,16 @@ export const importHygieneRejections: readonly ImportHygieneRejection[] = [
     'runtime loader "require"',
   ],
   [
+    "a parenthesized computed element key",
+    'export const e = import.meta[("require")]("pure-rand");',
+    'runtime loader "require"',
+  ],
+  [
+    "a computed element key on a loader receiver",
+    'export const e = import.meta[key]("pure-rand");',
+    'runtime loader "require"',
+  ],
+  [
     "a require whose result is extended to form a class",
     'export class E extends (require.call(null, "x").EventEmitter) {}',
     'runtime loader "require"',

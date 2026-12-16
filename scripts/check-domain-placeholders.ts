@@ -41,7 +41,7 @@ export const PLACEHOLDER_BUDGET = 6;
  * Every TypeScript source extension is covered: a `.tsx`/`.mts`/`.cts` file
  * under a guarded root must not escape the rules.
  */
-const GUARDED_GLOB = "src/domain/{model,ports}/**/*.{ts,tsx,mts,cts}";
+const GUARDED_GLOB = "src/domain/{model,ports}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 
 /**
  * Test seam for the CLI, allowing tests to supply source files and sinks.

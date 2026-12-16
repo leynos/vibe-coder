@@ -210,6 +210,18 @@ describe("GameStateRepository", () => {
     const state = {} as RunState;
 
     await repository.save(state);
+
+    // Append before the snapshot that covers the appended events, which is the
+    // contract the port documents: a crash between the two writes must not
+    // leave a snapshot naming an event that was never persisted.
+    //
+    // SAFETY: the placeholders are opaque by design; this fake stores events
+    // without inspecting them, which is exactly the adapter's contract.
+    await repository.appendEvents([
+      { runId: id, tick: tickIndex(10), sequence: 5, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
+      { runId: id, tick: tickIndex(11), sequence: 7, event: {} as DomainEvent },
+    ]);
     await repository.putSnapshot({
       runId: id,
       tick: tickIndex(10),
@@ -217,16 +229,6 @@ describe("GameStateRepository", () => {
       lastAppliedSequence: 5,
       state,
     });
-    // Sequence 5 is already folded into the snapshot. It stays in the log so
-    // that a cursor off-by-one (replaying from `lastAppliedSequence` rather
-    // than after it) shows up as a duplicated event rather than passing.
-    // SAFETY: the placeholders are opaque by design; this fake stores events
-    // without inspecting them, which is exactly the adapter's contract.
-    await repository.appendEvents([
-      { runId: id, tick: tickIndex(11), sequence: 5, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 6, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 7, event: {} as DomainEvent },
-    ]);
 
     const latest = await repository.latestSnapshot(id);
     expect(latest).toBeDefined();

@@ -45,6 +45,29 @@ describe("main", () => {
 });
 
 describe("getDomainSourceFiles", () => {
+  it("discovers JavaScript source files as well as TypeScript", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "domain-guard-js-"));
+    try {
+      mkdirSync(path.join(root, "src/domain/model"), { recursive: true });
+      for (const name of ["a.js", "b.jsx", "c.mjs", "d.cjs"]) {
+        writeFileSync(path.join(root, "src/domain/model", name), "export const x = 1;\n");
+      }
+
+      const discovered = getDomainSourceFiles(root)
+        .map((file) => file.path)
+        .toSorted();
+
+      expect(discovered).toEqual([
+        "src/domain/model/a.js",
+        "src/domain/model/b.jsx",
+        "src/domain/model/c.mjs",
+        "src/domain/model/d.cjs",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("discovers hidden files and hidden directories", () => {
     const root = mkdtempSync(path.join(tmpdir(), "domain-guard-dot-"));
     try {

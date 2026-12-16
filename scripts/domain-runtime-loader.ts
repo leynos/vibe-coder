@@ -266,24 +266,33 @@ function isLoaderName(node: ts.Node): boolean {
   }
 
   if (ts.isElementAccessExpression(node)) {
-    return isRequireOnLoaderReceiver(node.expression, elementKeyText(node));
+    const key = elementKeyText(node);
+    // A computed key cannot be read statically, so it cannot be cleared; treat
+    // it as a loader receiver whenever the object is one.
+    return key === null
+      ? isLoaderReceiverExpression(node.expression)
+      : isRequireOnLoaderReceiver(node.expression, key);
   }
 
   return false;
 }
 
 /**
- * Return the string key of an element access, or the empty string.
+ * Return the static string key of an element access, or `null` when computed.
+ *
+ * Erased wrappers are seen through, so `obj[("require")]` reads the same as
+ * `obj["require"]`.
  *
  * @example
  * ```ts
- * // obj["require"]   -> "require"
- * // obj[key]         -> ""
+ * // obj["require"]     -> "require"
+ * // obj[("require")]   -> "require"
+ * // obj[key]           -> null
  * ```
  */
-function elementKeyText(node: ts.ElementAccessExpression): string {
-  const key = node.argumentExpression;
-  return ts.isStringLiteralLike(key) ? key.text : "";
+function elementKeyText(node: ts.ElementAccessExpression): string | null {
+  const key = wrapUnwrap(node.argumentExpression);
+  return ts.isStringLiteralLike(key) ? key.text : null;
 }
 
 /**
