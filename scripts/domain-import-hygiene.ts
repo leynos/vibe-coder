@@ -30,6 +30,15 @@ import { isLoaderValueReference } from "./domain-runtime-loader";
 import type { SourceFileInput } from "./import-boundaries";
 import type { DomainPlaceholderViolation } from "./placeholder-violation";
 
+/**
+ * A guarded file plus the specifier being checked, grouped so rules take one
+ * context value rather than several positional strings.
+ */
+interface ImportSpecifier {
+  /** Repository-relative path of the guarded file. */
+  readonly sourcePath: string;
+}
+
 /** Records a violation for one specifier, classified by type-onlyness. */
 type RecordImport = (node: ts.Node, importPath: string, isTypeOnly: boolean) => void;
 
@@ -68,7 +77,7 @@ export function findImportHygieneViolations(
   const violations: DomainPlaceholderViolation[] = [];
 
   const record = (node: ts.Node, importPath: string, isTypeOnly: boolean): void => {
-    const message = describeImportViolation(file.path, importPath, isTypeOnly);
+    const message = describeImportViolation(specifier, importPath, isTypeOnly);
     if (message !== null) {
       const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
       violations.push({ path: file.path, line: line + 1, column: character + 1, message });
@@ -94,6 +103,7 @@ export function findImportHygieneViolations(
     inspectDynamicImport(node, rules);
   };
 
+  const specifier: ImportSpecifier = { sourcePath: file.path };
   const rules: Rules = { record, recordDirect };
 
   const visit = (node: ts.Node): void => {
@@ -253,7 +263,7 @@ function isTypeOnlyImport(node: ts.ImportDeclaration): boolean {
  * ```
  */
 function describeImportViolation(
-  sourcePath: string,
+  specifier: ImportSpecifier,
   importPath: string,
   isTypeOnly: boolean,
 ): string | null {
@@ -274,7 +284,7 @@ function describeImportViolation(
   }
 
   if (importPath.startsWith(".")) {
-    const resolved = posix.normalize(posix.join(posix.dirname(sourcePath), importPath));
+    const resolved = posix.normalize(posix.join(posix.dirname(specifier.sourcePath), importPath));
     return isInsideDomain(resolved) ? null : outsideDomain;
   }
 
