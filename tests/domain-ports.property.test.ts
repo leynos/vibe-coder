@@ -263,8 +263,12 @@ describe("RandomSource transition properties", () => {
     const property = fc.asyncProperty(
       fc.array(fc.constant(null), { minLength: 1, maxLength: 8 }),
       async (draws) => {
-        let source = fakeSource([0, 0, 0, 0]);
-        const initial = source.snapshot().state;
+        // Keep the *original* source object, and a copy of its state, so the
+        // property checks that object after the draws rather than rebuilding
+        // an equivalent one.
+        const original = fakeSource([0, 0, 0, 0]);
+        const initial = [...original.snapshot().state];
+        let source = original;
 
         for (const [index] of draws.entries()) {
           const [value, next] = source.nextUint32();
@@ -274,7 +278,8 @@ describe("RandomSource transition properties", () => {
 
         // The original source is untouched, and the advanced source moved by
         // exactly the number of draws.
-        expect(fakeSource(initial).snapshot().state).toEqual([0, 0, 0, 0]);
+        expect(initial).toEqual([0, 0, 0, 0]);
+        expect([...original.snapshot().state]).toEqual([0, 0, 0, 0]);
         expect(source.snapshot().state[0]).toBe(draws.length);
       },
     );
