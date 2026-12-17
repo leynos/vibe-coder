@@ -512,7 +512,7 @@ input unchanged:
 | `MonotonicMillis` | `number`           | `monotonicMillis` | Monotonic reading; never goes backwards.      |
 | `SubstreamLabel`  | `string`           | `substreamLabel`  | Selects a deterministic random substream.     |
 
-**Other seam types.** `RandomSourceSnapshot` is the serialisable sfc32 state
+**Other seam types.** `RandomSourceSnapshot` is the serializable sfc32 state
 and identity (`name`, `variant`, `version`, `state`) that the pure tick
 consumes. `AudioEventTag` is the closed set of semantic audio tags, and
 `AudioEvent` carries one as `tag`, with payloads arriving in 7.2.1. The
