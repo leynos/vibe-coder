@@ -189,6 +189,11 @@ function isNestedInMetaAccess(node: ts.Node): boolean {
   return isAccessExpression(parent) && parent.expression === node;
 }
 
+/** Return true when a node is one of the wrappers TypeScript erases. */
+function isWrapperNode(node: ts.Node): boolean {
+  return isErasedWrapper(node);
+}
+
 /**
  * Return true when the node is wrapped and the wrapper is an access receiver.
  *
@@ -197,10 +202,6 @@ function isNestedInMetaAccess(node: ts.Node): boolean {
  * // import.meta in `(import.meta as M).require`   -> true
  * ```
  */
-function isWrapperNode(node: ts.Node): boolean {
-  return isErasedWrapper(node);
-}
-
 function isNestedInWrappedMetaAccess(node: ts.Node): boolean {
   let current: ts.Node = node;
 

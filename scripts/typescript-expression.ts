@@ -30,12 +30,13 @@ const ERASED_WRAPPERS = [
 ] as const;
 
 /**
- * Strip the wrappers TypeScript erases, so checks see the real expression.
+ * Return true when a node is a wrapper TypeScript erases at emit time.
  *
  * @example
  * ```ts
- * // (import.meta)        -> import.meta
- * // (import.meta as M)   -> import.meta
+ * // isErasedWrapper((x))          -> true
+ * // isErasedWrapper((x as M))     -> true
+ * // isErasedWrapper(x)            -> false
  * ```
  */
 export function isErasedWrapper(node: ts.Node): boolean {
@@ -45,6 +46,15 @@ export function isErasedWrapper(node: ts.Node): boolean {
   return ERASED_WRAPPERS.some((isWrapper) => isWrapper(node as ts.Expression));
 }
 
+/**
+ * Strip the wrappers TypeScript erases, so checks see the real expression.
+ *
+ * @example
+ * ```ts
+ * // (import.meta)        -> import.meta
+ * // (import.meta as M)   -> import.meta
+ * ```
+ */
 export function wrapUnwrap(expression: ts.Expression): ts.Expression {
   for (const isWrapper of ERASED_WRAPPERS) {
     if (isWrapper(expression)) {
