@@ -42,9 +42,6 @@ import type { DomainEvent, RunState, RunSummary } from "@domain/model/placeholde
 /** Point-read key for a stored snapshot: one run, one tick. */
 export type SnapshotKey = readonly [runId: RunId, tick: TickIndex];
 
-/** Composite key for one event within a tick's ordered batch. */
-export type EventLogKey = readonly [runId: RunId, tick: TickIndex, sequence: number];
-
 /**
  * A persisted simulation snapshot.
  *
@@ -123,11 +120,21 @@ export interface SnapshotStore {
   /**
    * Persist a batch of events and the snapshot covering them atomically.
    *
-   * Prefer this over separate `appendEvents` and `putSnapshot` calls: only the
-   * atomic form guarantees the cursor never names a missing event.
+   * ADAPTER OBLIGATION: this is the only method that guarantees crash-safety.
+   * An implementation must make the pair durable under one transaction, so that
+   * after any crash the store holds either both or neither. The snapshot's
+   * `lastAppliedSequence` must equal the highest sequence in `commit.events`,
+   * or the previous cursor when `events` is empty.
    */
   readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
-  /** Store one snapshot. Re-putting the same key overwrites it. */
+  /**
+   * Store one snapshot. Re-putting the same key overwrites it.
+   *
+   * Safe as a separate write only when no event is pending: use it for the
+   * initial snapshot (cursor 0) and for snapshots taken without new events.
+   * When a snapshot covers newly appended events, write both through
+   * {@link SnapshotStore.commitSnapshot} so a crash cannot desynchronise them.
+   */
   readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
   /** Return the highest-tick snapshot for a run, if any. */
   readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;

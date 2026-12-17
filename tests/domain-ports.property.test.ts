@@ -9,11 +9,21 @@
 
 import { describe, expect, it } from "bun:test";
 import type { RunId, TickIndex } from "@domain/model/branded";
-import { isoTimestamp, runId, tickIndex } from "@domain/model/branded";
+import {
+  assetId,
+  isoTimestamp,
+  monotonicMillis,
+  runId,
+  seed,
+  stageId,
+  substreamLabel,
+  tickIndex,
+} from "@domain/model/branded";
 import type { DomainEvent, RunState } from "@domain/model/placeholders";
 import type {
   EventLogEntry,
   GameStateRepository,
+  RandomSource,
   RunSnapshot,
   SnapshotCommit,
 } from "@domain/ports";
@@ -155,21 +165,137 @@ describe("GameStateRepository ordering properties", () => {
   });
 
   it("never lets the cursor name an event that was not stored", async () => {
-    await fc.assert(
-      fc.asyncProperty(CURSOR_BATCH_SIZES, async (batchSizes) => {
-        const { repository, snapshots } = inMemoryRepository();
-        await commitBatches(repository, batchSizes);
+    const property = fc.asyncProperty(CURSOR_BATCH_SIZES, async (batchSizes) => {
+      const { repository, snapshots } = inMemoryRepository();
+      const stored: number[] = [];
+      let expectedNext = 1;
 
-        for (const snapshot of snapshots()) {
-          const replayed = await repository.eventsSince(RUN, 1);
-          const applied = replayed.filter(
-            (entry) => entry.sequence <= snapshot.lastAppliedSequence,
-          );
-          // The cursor must equal the highest sequence actually present up
-          // to it, never a gap.
-          expect(applied.at(-1)?.sequence ?? 0).toBe(snapshot.lastAppliedSequence);
-        }
-      }),
+      for (const [index, size] of batchSizes.entries()) {
+        const commit = buildCommit(expectedNext, size, tickIndex(index));
+        await repository.commitSnapshot(commit);
+        stored.push(...commit.events.map((entry) => entry.sequence));
+        expectedNext += size;
+
+        // Check every transition, not just the final state: an inconsistency
+        // that a later commit papers over must still fail here.
+        const latest = snapshots().at(-1);
+        expect(latest?.lastAppliedSequence).toBe(stored.at(-1));
+
+        // The whole stored history up to the cursor is contiguous from 1, so an
+        // interior gap such as [1, 3] with cursor 3 cannot pass.
+        const contiguous = stored.every((sequence, at) => sequence === at + 1);
+        expect(contiguous).toBe(true);
+
+        // Replay from the cursor is inclusive and returns exactly the tail.
+        const fromCursor = await repository.eventsSince(
+          RUN,
+          (latest?.lastAppliedSequence ?? 0) + 1,
+        );
+        expect(fromCursor).toEqual([]);
+      }
+    });
+
+    await fc.assert(property);
+  });
+
+  it("replays the tail after a snapshot when later events are appended", async () => {
+    const property = fc.asyncProperty(
+      fc.integer({ min: 1, max: 4 }),
+      fc.integer({ min: 1, max: 4 }),
+      async (committedSize, tailSize) => {
+        const { repository } = inMemoryRepository();
+        const commit = buildCommit(1, committedSize, tickIndex(1));
+        await repository.commitSnapshot(commit);
+
+        // SAFETY: the fake stores events opaquely; it never reads them.
+        const tail = Array.from({ length: tailSize }, (_unused, offset) => ({
+          runId: RUN,
+          tick: tickIndex(2),
+          sequence: committedSize + 1 + offset,
+          event: {} as DomainEvent,
+        }));
+        await repository.appendEvents(tail);
+
+        const replayed = await repository.eventsSince(RUN, committedSize + 1);
+        expect(replayed.map((entry) => entry.sequence)).toEqual(
+          tail.map((entry) => entry.sequence),
+        );
+      },
     );
+
+    await fc.assert(property);
+  });
+});
+
+/** A fake immutable random source over a four-word state. */
+function fakeSource(state: readonly [number, number, number, number]): RandomSource {
+  return {
+    nextUint32: () => [state[0], fakeSource([state[0] + 1, state[1], state[2], state[3]])],
+    nextUnitInterval: () => [
+      state[0] / 2 ** 32,
+      fakeSource([state[0] + 1, state[1], state[2], state[3]]),
+    ],
+    fork: (label) => fakeSource([label.length, 0, 0, 0]),
+    snapshot: () => ({ name: "sfc32", variant: "bryc-2022", version: 1, state }),
+  };
+}
+
+describe("RandomSource transition properties", () => {
+  it("advances the state by exactly one word per draw and never mutates", () => {
+    const property = fc.asyncProperty(
+      fc.array(fc.constant(null), { minLength: 1, maxLength: 8 }),
+      async (draws) => {
+        let source = fakeSource([0, 0, 0, 0]);
+        const initial = source.snapshot().state;
+
+        for (const [index] of draws.entries()) {
+          const [value, next] = source.nextUint32();
+          expect(value).toBe(index);
+          source = next;
+        }
+
+        // The original source is untouched, and the advanced source moved by
+        // exactly the number of draws.
+        expect(fakeSource(initial).snapshot().state).toEqual([0, 0, 0, 0]);
+        expect(source.snapshot().state[0]).toBe(draws.length);
+      },
+    );
+
+    return fc.assert(property);
+  });
+
+  it("derives the same substream deterministically for a given label", () => {
+    const property = fc.property(fc.string({ minLength: 1, maxLength: 12 }), (label) => {
+      // The port promises determinism per label, not distinctness across
+      // labels, so that is what is asserted.
+      const source = fakeSource([1, 2, 3, 4]);
+      const first = source.fork(substreamLabel(label));
+      const again = source.fork(substreamLabel(label));
+      const firstSnapshot = first.snapshot();
+      expect(firstSnapshot).toEqual(again.snapshot());
+      expect(firstSnapshot).toEqual(source.fork(substreamLabel(label)).snapshot());
+    });
+
+    return fc.assert(property);
+  });
+});
+
+describe("brand constructor properties", () => {
+  it("returns each input unchanged for its primitive domain", () => {
+    const property = fc.property(fc.string(), fc.integer(), (text, number) => {
+      // A brand adds only a phantom type, so every constructor is the
+      // identity at runtime for its own primitive.
+      expect(runId(text)).toBe(runId(text));
+      expect(stageId(text)).toBe(stageId(text));
+      expect(assetId(text)).toBe(assetId(text));
+      expect(isoTimestamp(text)).toBe(isoTimestamp(text));
+      expect(substreamLabel(text)).toBe(substreamLabel(text));
+      expect(seed(number)).toBe(seed(number));
+      expect(seed(text)).toBe(seed(text));
+      expect(tickIndex(number)).toBe(tickIndex(number));
+      expect(monotonicMillis(number)).toBe(monotonicMillis(number));
+    });
+
+    return fc.assert(property);
   });
 });

@@ -156,19 +156,23 @@ it, switching off `notDocumented`, `notExported`, `invalidLink` or
 
 ### What `bun semantic` does
 
-`bun semantic` runs a six-stage semantic lint pipeline:
+`bun semantic` runs an eight-stage semantic lint pipeline:
 
 1. **Biome CI** — enforces import ordering, unused-variable rules, and style.
-2. **Class list length check** — rejects Tailwind class stacks that are too
+2. **Import boundaries** — rejects cross-layer imports (see the ports
+   section above).
+3. **Domain placeholder guard** — enforces the port and placeholder rules
+   (see the placeholder section above).
+4. **Class list length check** — rejects Tailwind class stacks that are too
    long to maintain; extract these to a CSS component class instead.
-3. **Near-duplicate class check** — detects Tailwind class stacks that appear
+5. **Near-duplicate class check** — detects Tailwind class stacks that appear
    in multiple files with only minor variation; these are candidates for shared
    CSS component classes.
-4. **Hardcoded-string check** — flags user-visible string literals that should
+6. **Hardcoded-string check** — flags user-visible string literals that should
    be internationalized via the i18n pipeline.
-5. **Semgrep** — runs the custom rule set in `tools/semgrep-semantic.yml`
+7. **Semgrep** — runs the custom rule set in `tools/semgrep-semantic.yml`
    against TypeScript source and test files. Requires `uvx` (provided by `uv`).
-6. **Stylelint** — validates CSS files against `tools/stylelint.config.js`.
+8. **Stylelint** — validates CSS files against `tools/stylelint.config.js`.
 
 The three repository-specific checks (class-list length, near-duplicate class
 lists, and hardcoded strings) share one configuration file,
@@ -432,14 +436,14 @@ port's parameter type.
 
 The six driven ports and their contracts:
 
-| Port                  | Methods                                                                                              | Notes                                                                                                                                                |
-| --------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GameStateRepository` | `save`, `load`, `list`; `putSnapshot`, `latestSnapshot`, `snapshotAt`; `appendEvents`, `eventsSince` | Segregated into `RunIndex`, `SnapshotStore`, `EventLog`. `RunSnapshot.lastAppliedSequence` is the durable replay cursor; `eventsSince` is inclusive. |
-| `Clock`               | `now`, `monotonicMillis`                                                                             | Never read by the pure tick, which receives `dtSeconds`.                                                                                             |
-| `RandomSource`        | `nextUint32`, `nextUnitInterval`, `fork`, `snapshot`                                                 | Pure and immutable: each draw returns `[value, next]`. `fork` takes a branded `SubstreamLabel`.                                                      |
-| `AudioEventSink`      | `emit`                                                                                               | Fire-and-forget. A sink never throws: a throw would corrupt the tick.                                                                                |
-| `TelemetrySink`       | `record`                                                                                             | Fire-and-forget; same never-throws invariant.                                                                                                        |
-| `AssetCatalogue`      | `get`                                                                                                | `undefined` means absent; a rejected Promise means the load failed.                                                                                  |
+| Port                  | Methods                                                                                                                | Notes                                                                                                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GameStateRepository` | `save`, `load`, `list`; `commitSnapshot`, `putSnapshot`, `latestSnapshot`, `snapshotAt`; `appendEvents`, `eventsSince` | Segregated into `RunIndex`, `SnapshotStore`, `EventLog`. `RunSnapshot.lastAppliedSequence` is the durable replay cursor; `eventsSince` is inclusive. Prefer `commitSnapshot`, which writes a batch and its snapshot atomically. |
+| `Clock`               | `now`, `monotonicMillis`                                                                                               | Never read by the pure tick, which receives `dtSeconds`.                                                                                                                                                                        |
+| `RandomSource`        | `nextUint32`, `nextUnitInterval`, `fork`, `snapshot`                                                                   | Pure and immutable: each draw returns `[value, next]`. `fork` takes a branded `SubstreamLabel`.                                                                                                                                 |
+| `AudioEventSink`      | `emit`                                                                                                                 | Fire-and-forget. A sink never throws: a throw would corrupt the tick.                                                                                                                                                           |
+| `TelemetrySink`       | `record`                                                                                                               | Fire-and-forget; same never-throws invariant.                                                                                                                                                                                   |
+| `AssetCatalogue`      | `get`                                                                                                                  | `undefined` means absent; a rejected Promise means the load failed.                                                                                                                                                             |
 
 Adapters that buffer work may also implement the optional `Flushable` capability
 (`flush`), composed as `AudioEventSink & Flushable`. Flush on

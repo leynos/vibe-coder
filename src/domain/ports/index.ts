@@ -17,7 +17,6 @@ export type { Flushable } from "./flushable";
 export type {
   EventLog,
   EventLogEntry,
-  EventLogKey,
   GameStateRepository,
   RunIndex,
   RunSnapshot,
