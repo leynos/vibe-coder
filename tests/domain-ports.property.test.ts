@@ -29,6 +29,21 @@ import type {
 } from "@domain/ports";
 import fc from "fast-check";
 
+/**
+ * Widen a branded value back to its underlying primitive.
+ *
+ * A brand adds only a phantom type, so this is an ordinary checked widening:
+ * if a constructor changed the primitive type, it would stop compiling.
+ *
+ * @example
+ * ```ts
+ * unbrand(runId("run-1")); // "run-1"
+ * ```
+ */
+function unbrand<T, B extends string>(value: T & { readonly __brand: B }): T {
+  return value;
+}
+
 /** A repository fake plus read-only views of what it persisted. */
 interface InMemoryRepository {
   /** The port implementation under test. */
@@ -166,27 +181,30 @@ describe("GameStateRepository ordering properties", () => {
 
   it("never lets the cursor name an event that was not stored", async () => {
     const property = fc.asyncProperty(CURSOR_BATCH_SIZES, async (batchSizes) => {
-      const { repository, snapshots } = inMemoryRepository();
-      const stored: number[] = [];
+      const { repository, snapshots, events } = inMemoryRepository();
+      const expected: number[] = [];
       let expectedNext = 1;
 
       for (const [index, size] of batchSizes.entries()) {
-        const commit = buildCommit(expectedNext, size, tickIndex(index));
-        await repository.commitSnapshot(commit);
-        stored.push(...commit.events.map((entry) => entry.sequence));
+        await repository.commitSnapshot(buildCommit(expectedNext, size, tickIndex(index)));
+        for (let offset = 0; offset < size; offset += 1) {
+          expected.push(expectedNext + offset);
+        }
         expectedNext += size;
 
-        // Check every transition, not just the final state: an inconsistency
-        // that a later commit papers over must still fail here.
+        // Read back what the repository actually persisted, not what was sent
+        // to it: a fake that silently dropped an event must fail here.
+        const persisted = events().map((entry) => entry.sequence);
+        expect(persisted).toEqual(expected);
+
+        // The persisted history is contiguous from 1, so an interior gap such
+        // as [1, 3] with cursor 3 cannot pass.
+        expect(persisted.every((sequence, at) => sequence === at + 1)).toBe(true);
+
+        // The cursor names the last persisted event, and inclusive replay from
+        // after it returns exactly the tail, which is empty here.
         const latest = snapshots().at(-1);
-        expect(latest?.lastAppliedSequence).toBe(stored.at(-1));
-
-        // The whole stored history up to the cursor is contiguous from 1, so an
-        // interior gap such as [1, 3] with cursor 3 cannot pass.
-        const contiguous = stored.every((sequence, at) => sequence === at + 1);
-        expect(contiguous).toBe(true);
-
-        // Replay from the cursor is inclusive and returns exactly the tail.
+        expect(latest?.lastAppliedSequence).toBe(persisted.at(-1));
         const fromCursor = await repository.eventsSince(
           RUN,
           (latest?.lastAppliedSequence ?? 0) + 1,
@@ -283,17 +301,26 @@ describe("RandomSource transition properties", () => {
 describe("brand constructor properties", () => {
   it("returns each input unchanged for its primitive domain", () => {
     const property = fc.property(fc.string(), fc.integer(), (text, number) => {
-      // A brand adds only a phantom type, so every constructor is the
-      // identity at runtime for its own primitive.
-      expect(runId(text)).toBe(runId(text));
-      expect(stageId(text)).toBe(stageId(text));
-      expect(assetId(text)).toBe(assetId(text));
-      expect(isoTimestamp(text)).toBe(isoTimestamp(text));
-      expect(substreamLabel(text)).toBe(substreamLabel(text));
-      expect(seed(number)).toBe(seed(number));
-      expect(seed(text)).toBe(seed(text));
-      expect(tickIndex(number)).toBe(tickIndex(number));
-      expect(monotonicMillis(number)).toBe(monotonicMillis(number));
+      // A brand adds only a phantom type, so every constructor must be the
+      // identity. Compare with the original input, not a second call, or a
+      // constructor that rewrites its argument would still pass.
+      const brandedText = [
+        runId(text),
+        stageId(text),
+        assetId(text),
+        isoTimestamp(text),
+        substreamLabel(text),
+        seed(text),
+      ];
+      const brandedNumber = [seed(number), tickIndex(number), monotonicMillis(number)];
+
+      const widenedText: readonly (string | number)[] = brandedText.map((value) => unbrand(value));
+      const widenedNumber: readonly (string | number)[] = brandedNumber.map((value) =>
+        unbrand(value),
+      );
+
+      expect(widenedText).toEqual([text, text, text, text, text, text]);
+      expect(widenedNumber).toEqual([number, number, number]);
     });
 
     return fc.assert(property);
