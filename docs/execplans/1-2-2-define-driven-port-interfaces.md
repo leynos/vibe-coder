@@ -734,7 +734,7 @@ Against the four observable outcomes in "Purpose / big picture":
    exit 1. A placeholder can no longer be constructed from an object literal at
    all, because its key is an unexported `unique symbol`; an external literal
    was confirmed to fail compilation.
-4. **Full gate.** `bun ff` exits 0: 222 unit tests, a11y 2/2, semgrep 0
+4. **Full gate.** `bun ff` exits 0: 391 unit tests, a11y 2/2, semgrep 0
    findings, and the Playwright e2e suite passing.
 
 ### What was awkward

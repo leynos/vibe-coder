@@ -224,6 +224,22 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     });
   }
 
+  // Known limitation, pinned deliberately: the rule is syntactic and does not
+  // follow an aliased receiver. If this ever starts reporting, the guard has
+  // gained type information and this entry should move to the rejection table.
+  const knownLimitationCases = [
+    [
+      "a require reached through an aliased global receiver",
+      'const g = globalThis; export const d = g["require"]("dexie");',
+    ],
+  ] as const;
+
+  for (const [description, sourceText] of knownLimitationCases) {
+    it(`does not detect ${description}, which needs type information`, () => {
+      expect(messagesFor(sourceText, 0)).toHaveLength(0);
+    });
+  }
+
   const nonAcquisitionCases = [
     ["a type member named require", "export type Requirement = { readonly require: boolean };"],
     [

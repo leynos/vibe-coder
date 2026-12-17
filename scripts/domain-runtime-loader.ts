@@ -198,17 +198,6 @@ function isNestedInMetaAccess(node: ts.Node): boolean {
  * ```
  */
 function isWrapperNode(node: ts.Node): boolean {
-  if (
-    !ts.isParenthesizedExpression(node) &&
-    !ts.isNonNullExpression(node) &&
-    !ts.isAsExpression(node) &&
-    !ts.isSatisfiesExpression(node) &&
-    !ts.isTypeAssertionExpression(node)
-  ) {
-    return false;
-  }
-
-  // Each branch above narrows `node` to a wrapper expression.
   return isErasedWrapper(node);
 }
 

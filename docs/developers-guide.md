@@ -415,8 +415,28 @@ application needs from infrastructure — not how that infrastructure works.
 
 ```typescript
 // src/domain/ports/game-state-repository.ts
-import type { RunId } from "@domain/model/branded";
-import type { RunState, RunSummary } from "@domain/model/placeholders";
+import type { IsoTimestamp, RunId, TickIndex } from "@domain/model/branded";
+import type { DomainEvent, RunState, RunSummary } from "@domain/model/placeholders";
+
+// The value types the interfaces below exchange; all are declared in full in
+// the real file, with doc comments omitted here for brevity.
+export type RunSnapshot = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly createdAt: IsoTimestamp;
+  readonly lastAppliedSequence: number;
+  readonly state: RunState;
+};
+export type EventLogEntry = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly sequence: number;
+  readonly event: DomainEvent;
+};
+export type SnapshotCommit = {
+  readonly events: readonly EventLogEntry[];
+  readonly snapshot: RunSnapshot;
+};
 
 export interface RunIndex {
   readonly save: (run: RunState) => Promise<void>;
@@ -471,6 +491,33 @@ A port must:
 - Not import from `adapters/`, `application/`, or any browser API.
 - Use async return types only when the operation genuinely requires I/O.
 - Not import any third-party runtime package.
+
+### Domain model seam types
+
+`src/domain/model/` holds the value types the ports exchange. They live in the
+model, not in `ports/`, so a port never depends on another port.
+
+**Branded primitives** (`branded.ts`). Each is its underlying primitive plus a
+phantom tag, and its constructor performs no validation beyond returning the
+input unchanged:
+
+| Brand             | Underlying         | Constructor       | Use                                           |
+| ----------------- | ------------------ | ----------------- | --------------------------------------------- |
+| `RunId`           | `string`           | `runId`           | Identifier of one playthrough.                |
+| `Seed`            | `number \| string` | `seed`            | User seed; strings are hashed by the adapter. |
+| `TickIndex`       | `number`           | `tickIndex`       | Zero-based simulation tick.                   |
+| `StageId`         | `string`           | `stageId`         | Progression stage in the content packs.       |
+| `AssetId`         | `string`           | `assetId`         | Runtime asset in the manifest.                |
+| `IsoTimestamp`    | `string`           | `isoTimestamp`    | Wall-clock instant from the `Clock`.          |
+| `MonotonicMillis` | `number`           | `monotonicMillis` | Monotonic reading; never goes backwards.      |
+| `SubstreamLabel`  | `string`           | `substreamLabel`  | Selects a deterministic random substream.     |
+
+**Other seam types.** `RandomSourceSnapshot` is the serialisable sfc32 state
+and identity (`name`, `variant`, `version`, `state`) that the pure tick
+consumes. `AudioEventTag` is the closed set of semantic audio tags, and
+`AudioEvent` carries one as `tag`, with payloads arriving in 7.2.1. The
+repository value types `RunSnapshot`, `EventLogEntry`, `SnapshotCommit`, and
+`SnapshotKey` are declared in `src/domain/ports/game-state-repository.ts`.
 
 ### Implementing an adapter
 

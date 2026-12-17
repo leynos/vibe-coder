@@ -15,7 +15,12 @@
 
 import ts from "typescript";
 
-/** Wrappers TypeScript erases, so classification sees the real expression. */
+/**
+ * Wrappers TypeScript erases, so classification sees the real expression.
+ *
+ * Adding a wrapper here is the single place to teach both the unwrap and the
+ * meta-access walk; `isErasedWrapper` adapts it for node-typed callers.
+ */
 const ERASED_WRAPPERS = [
   ts.isParenthesizedExpression,
   ts.isNonNullExpression,
@@ -33,8 +38,11 @@ const ERASED_WRAPPERS = [
  * // (import.meta as M)   -> import.meta
  * ```
  */
-export function isErasedWrapper(expression: ts.Expression): boolean {
-  return ERASED_WRAPPERS.some((isWrapper) => isWrapper(expression));
+export function isErasedWrapper(node: ts.Node): boolean {
+  // SAFETY: every predicate in the list is a `ts.Expression` guard, and only
+  // expressions reach the callers that use this; the cast is confined here,
+  // so adding a wrapper is still a one-line change to the list alone.
+  return ERASED_WRAPPERS.some((isWrapper) => isWrapper(node as ts.Expression));
 }
 
 export function wrapUnwrap(expression: ts.Expression): ts.Expression {

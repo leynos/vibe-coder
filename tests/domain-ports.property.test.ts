@@ -77,6 +77,20 @@ function inMemoryRepository(): InMemoryRepository {
     load: () => Promise.resolve(EMPTY_STATE),
     list: () => Promise.resolve([]),
     commitSnapshot: (commit: SnapshotCommit) => {
+      // Enforce the port's ordering invariant here, so the properties exercise
+      // a check rather than accumulating whatever they are handed.
+      const lastStored = events.at(-1)?.sequence ?? 0;
+      commit.events.forEach((entry, offset) => {
+        if (entry.sequence !== lastStored + offset + 1) {
+          throw new Error(
+            `non-contiguous append: expected ${lastStored + offset + 1}, got ${entry.sequence}`,
+          );
+        }
+      });
+      const cursor = commit.snapshot.lastAppliedSequence;
+      if (cursor !== (commit.events.at(-1)?.sequence ?? lastStored)) {
+        throw new Error(`snapshot cursor ${cursor} does not cover its batch`);
+      }
       events.push(...commit.events);
       snapshots.push(commit.snapshot);
       return Promise.resolve();
@@ -90,6 +104,14 @@ function inMemoryRepository(): InMemoryRepository {
     snapshotAt: (key) =>
       Promise.resolve(snapshots.find((s) => s.runId === key[0] && s.tick === key[1])),
     appendEvents: (entries: readonly EventLogEntry[]) => {
+      const lastStored = events.at(-1)?.sequence ?? 0;
+      entries.forEach((entry, offset) => {
+        if (entry.sequence !== lastStored + offset + 1) {
+          throw new Error(
+            `non-contiguous append: expected ${lastStored + offset + 1}, got ${entry.sequence}`,
+          );
+        }
+      });
       events.push(...entries);
       return Promise.resolve();
     },

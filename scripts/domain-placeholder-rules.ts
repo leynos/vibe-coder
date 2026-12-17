@@ -105,13 +105,19 @@ export function findDomainPlaceholderViolations(
       getScriptKind(file.path),
     );
 
+    // Report against the path the caller supplied, not the normalized copy,
+    // so a diagnostic always names the file it came from.
     violations.push(
       ...findMarkerViolations(normalizedFile, source, (count) => {
         markerCount += count;
-      }),
-      ...findForbiddenTypeViolations(normalizedFile, source),
+      }).map((violation) => renamePath(violation, file.path)),
+      ...findForbiddenTypeViolations(normalizedFile, source).map((violation) =>
+        renamePath(violation, file.path),
+      ),
       // Import hygiene is a separate rule group; see ./domain-import-hygiene.
-      ...findImportHygieneViolations(normalizedFile, source),
+      ...findImportHygieneViolations(normalizedFile, source).map((violation) =>
+        renamePath(violation, file.path),
+      ),
     );
   }
 
@@ -151,6 +157,28 @@ function dedupeViolations(
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * Re-point a violation at the path the caller supplied.
+ *
+ * The rules run against a separator-normalized copy; a diagnostic must still
+ * name the original file.
+ *
+ * @param violation - Finding from a rule run on the normalized copy.
+ * @param path - The caller's original repository-relative path.
+ * @returns A new finding carrying the original path.
+ *
+ * @example
+ * ```ts
+ * renamePath(violation, "src\domain\x.ts").path; // "src\domain\x.ts"
+ * ```
+ */
+function renamePath(
+  violation: DomainPlaceholderViolation,
+  path: string,
+): DomainPlaceholderViolation {
+  return { ...violation, path };
 }
 
 /**
