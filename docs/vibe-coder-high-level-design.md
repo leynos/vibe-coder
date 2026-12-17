@@ -277,7 +277,7 @@ src/
       skip-link.tsx
 
   domain/
-    model/
+    model/            # seam value types, branded ids, placeholders
       resources.ts
       policy.ts
       tech-debt.ts

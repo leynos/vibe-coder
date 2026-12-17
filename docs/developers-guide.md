@@ -156,19 +156,23 @@ it, switching off `notDocumented`, `notExported`, `invalidLink` or
 
 ### What `bun semantic` does
 
-`bun semantic` runs a six-stage semantic lint pipeline:
+`bun semantic` runs an eight-stage semantic lint pipeline:
 
 1. **Biome CI** — enforces import ordering, unused-variable rules, and style.
-2. **Class list length check** — rejects Tailwind class stacks that are too
+2. **Import boundaries** — rejects cross-layer imports (see the ports
+   section above).
+3. **Domain placeholder guard** — enforces the port and placeholder rules
+   (see the placeholder section above).
+4. **Class list length check** — rejects Tailwind class stacks that are too
    long to maintain; extract these to a CSS component class instead.
-3. **Near-duplicate class check** — detects Tailwind class stacks that appear
+5. **Near-duplicate class check** — detects Tailwind class stacks that appear
    in multiple files with only minor variation; these are candidates for shared
    CSS component classes.
-4. **Hardcoded-string check** — flags user-visible string literals that should
+6. **Hardcoded-string check** — flags user-visible string literals that should
    be internationalized via the i18n pipeline.
-5. **Semgrep** — runs the custom rule set in `tools/semgrep-semantic.yml`
+7. **Semgrep** — runs the custom rule set in `tools/semgrep-semantic.yml`
    against TypeScript source and test files. Requires `uvx` (provided by `uv`).
-6. **Stylelint** — validates CSS files against `tools/stylelint.config.js`.
+8. **Stylelint** — validates CSS files against `tools/stylelint.config.js`.
 
 The three repository-specific checks (class-list length, near-duplicate class
 lists, and hardcoded strings) share one configuration file,
@@ -411,18 +415,118 @@ application needs from infrastructure — not how that infrastructure works.
 
 ```typescript
 // src/domain/ports/game-state-repository.ts
-export interface GameStateRepository {
-  save(run: RunState): Promise<void>;
-  load(id: RunId): Promise<RunState | undefined>;
-  list(): Promise<readonly RunSummary[]>;
+import type { IsoTimestamp, RunId, TickIndex } from "@domain/model/branded";
+import type { DomainEvent, RunState, RunSummary } from "@domain/model/placeholders";
+
+// The value types the interfaces below exchange; all are declared in full in
+// the real file, with doc comments omitted here for brevity.
+export type RunSnapshot = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly createdAt: IsoTimestamp;
+  readonly lastAppliedSequence: number;
+  readonly state: RunState;
+};
+export type EventLogEntry = {
+  readonly runId: RunId;
+  readonly tick: TickIndex;
+  readonly sequence: number;
+  readonly event: DomainEvent;
+};
+export type SnapshotCommit = {
+  readonly events: readonly EventLogEntry[];
+  readonly snapshot: RunSnapshot;
+};
+export type SnapshotKey = readonly [runId: RunId, tick: TickIndex];
+
+export interface RunIndex {
+  readonly save: (run: RunState) => Promise<void>;
+  readonly load: (id: RunId) => Promise<RunState | undefined>;
+  readonly list: () => Promise<readonly RunSummary[]>;
 }
+
+// SnapshotStore covers atomic commits and point reads by [runId, tick].
+export interface SnapshotStore {
+  readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
+  readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
+  readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;
+  readonly snapshotAt: (key: SnapshotKey) => Promise<RunSnapshot | undefined>;
+}
+
+// EventLog covers the append-only, ordered event stream.
+export interface EventLog {
+  readonly appendEvents: (entries: readonly EventLogEntry[]) => Promise<void>;
+  readonly eventsSince: (runId: RunId, fromSequence: number) => Promise<readonly EventLogEntry[]>;
+}
+
+// One adapter implements all three.
+export type GameStateRepository = RunIndex & SnapshotStore & EventLog;
 ```
+
+Members are property-style rather than methods so that `strictFunctionTypes`
+checks adapter parameters contravariantly, catching an adapter that narrows a
+port's parameter type.
+
+The six driven ports and their contracts:
+
+| Port                  | Methods                                                                                                                | Notes                                                                                                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GameStateRepository` | `save`, `load`, `list`; `commitSnapshot`, `putSnapshot`, `latestSnapshot`, `snapshotAt`; `appendEvents`, `eventsSince` | Segregated into `RunIndex`, `SnapshotStore`, `EventLog`. `RunSnapshot.lastAppliedSequence` is the durable replay cursor; `eventsSince` is inclusive. Prefer `commitSnapshot`, which writes a batch and its snapshot atomically. |
+| `Clock`               | `now`, `monotonicMillis`                                                                                               | Never read by the pure tick, which receives `dtSeconds`.                                                                                                                                                                        |
+| `RandomSource`        | `nextUint32`, `nextUnitInterval`, `fork`, `snapshot`                                                                   | Pure and immutable: each draw returns `[value, next]`. `fork` takes a branded `SubstreamLabel`.                                                                                                                                 |
+| `AudioEventSink`      | `emit`                                                                                                                 | Fire-and-forget. A sink never throws: a throw would corrupt the tick.                                                                                                                                                           |
+| `TelemetrySink`       | `record`                                                                                                               | Fire-and-forget; same never-throws invariant.                                                                                                                                                                                   |
+| `AssetCatalogue`      | `get`                                                                                                                  | `undefined` means absent; a rejected Promise means the load failed.                                                                                                                                                             |
+
+Adapters that buffer work may also implement the optional `Flushable` capability
+(`flush`), composed as `AudioEventSink & Flushable`. Flush on
+`visibilitychange` while the page can still run; `pagehide` is a best-effort
+fallback, not a completion guarantee.
+
+`bun run lint:domain-placeholders` enforces the port rules mechanically: it
+rejects `any` and `unknown`, validates `@placeholder:` markers against a
+checked-in budget, and refuses any import that leaves `src/domain` or pulls in
+a runtime package, including `require`, `import()`, and `import X = require()`.
+
+The loader rule is syntactic, so it catches a `require` written where it is
+used, but not one reached through an alias
+(`const g = globalThis; g["require"]("x")`) or an arbitrary computed property.
+Closing that needs resolved type information the guard does not use. Treat the
+rule as a strong tripwire, not a sealed boundary.
 
 A port must:
 
 - Contain only types, interfaces, and type aliases.
 - Not import from `adapters/`, `application/`, or any browser API.
 - Use async return types only when the operation genuinely requires I/O.
+- Not import any third-party runtime package.
+
+### Domain model seam types
+
+`src/domain/model/` holds the value types the ports exchange. They live in the
+model, not in `ports/`, so a port never depends on another port.
+
+**Branded primitives** (`branded.ts`). Each is its underlying primitive plus a
+phantom tag, and its constructor performs no validation beyond returning the
+input unchanged:
+
+| Brand             | Underlying         | Constructor       | Use                                           |
+| ----------------- | ------------------ | ----------------- | --------------------------------------------- |
+| `RunId`           | `string`           | `runId`           | Identifier of one playthrough.                |
+| `Seed`            | `number \| string` | `seed`            | User seed; strings are hashed by the adapter. |
+| `TickIndex`       | `number`           | `tickIndex`       | Zero-based simulation tick.                   |
+| `StageId`         | `string`           | `stageId`         | Progression stage in the content packs.       |
+| `AssetId`         | `string`           | `assetId`         | Runtime asset in the manifest.                |
+| `IsoTimestamp`    | `string`           | `isoTimestamp`    | Wall-clock instant from the `Clock`.          |
+| `MonotonicMillis` | `number`           | `monotonicMillis` | Monotonic reading; never goes backwards.      |
+| `SubstreamLabel`  | `string`           | `substreamLabel`  | Selects a deterministic random substream.     |
+
+**Other seam types.** `RandomSourceSnapshot` is the serializable sfc32 state
+and identity (`name`, `variant`, `version`, `state`) that the pure tick
+consumes. `AudioEventTag` is the closed set of semantic audio tags, and
+`AudioEvent` carries one as `tag`, with payloads arriving in 7.2.1. The
+repository value types `RunSnapshot`, `EventLogEntry`, `SnapshotCommit`, and
+`SnapshotKey` are declared in `src/domain/ports/game-state-repository.ts`.
 
 ### Implementing an adapter
 
@@ -451,6 +555,21 @@ Every port must have an in-memory stub alongside the real adapter. Stubs are
 used in unit tests and in the self-play runner (which runs without a browser).
 
 Name the stub `<port-name>-stub.ts` and place it adjacent to the real adapter.
+
+### Placeholder types and the 1.3.x seam
+
+Aggregates that later roadmap tasks own do not exist yet, but the ports must
+name them. They live in `src/domain/model/placeholders.ts` as opaque nominal
+dead ends: no usable structure, so reading a field that does not exist is a
+compile error and a premature dependency becomes a greppable `as` cast rather
+than a silent break.
+
+Each placeholder carries a `@placeholder:<task id>` marker naming the roadmap
+task that replaces it. `bun run lint:domain-placeholders` validates the marker
+format, enforces a checked-in budget of markers, and bans `any` and `unknown`
+in the guarded subtree. The budget constant lives in
+`scripts/check-domain-placeholders.ts`, and a downstream task reduces it as it
+retires placeholders; real aggregates arrive with roadmap 1.3.1.
 
 ______________________________________________________________________
 

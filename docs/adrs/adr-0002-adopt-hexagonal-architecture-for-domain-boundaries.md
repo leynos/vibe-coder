@@ -110,6 +110,62 @@ type GameApplication = {
 };
 ```
 
+## Resolved port-contract decisions
+
+The bullets below record the decisions taken while implementing roadmap 1.2.2,
+the task that defined the six driven ports. The sketch above predates them, and
+is left unchanged as the original intent; where the implementation diverges
+from it, that divergence is called out explicitly.
+
+- Aggregates the ports reference (`RunState`, `RunSummary`, `DomainEvent`,
+  `TelemetryEvent`, `LoadedAsset`) are introduced as opaque placeholder types in
+  `src/domain/model/placeholders.ts` rather than structural types. Each is a
+  nominal dead end, so premature field access is a compile error, and each
+  marker names the task that retires it. The core simulation aggregates
+  (`RunState`, `RunSummary`) are replaced by roadmap 1.3.1.
+- Seam types the ports own outright (`RandomSourceSnapshot`, the `AudioEvent`
+  tag union, and the branded identifiers in `src/domain/model/branded.ts`) are
+  defined in full now, from ADR-005 and the HLD, rather than deferred.
+- Branded primitives and cross-cutting value types live in
+  `src/domain/model/`; ports import from the model, never the reverse.
+- `GameStateRepository` is segregated into `RunIndex`, `SnapshotStore`, and
+  `EventLog`, composed as
+  `type GameStateRepository = RunIndex & SnapshotStore & EventLog`. One Dexie
+  adapter can implement all three.
+- `RandomSource` is a pure, immutable port whose draws return `[value, next]`.
+  The serializable `RandomSourceSnapshot` value lives in the model and is what
+  the pure tick consumes. Its shape is inspired by `pure-rand`, but it binds to
+  sfc32 and imports nothing.
+- `RandomSource.fork` takes a branded `SubstreamLabel` rather than a raw
+  `string`.
+- `AudioEventSink.emit` and `TelemetrySink.record` are fire-and-forget `void`
+  methods carrying the documented invariant "a sink never throws"; an optional
+  `Flushable` capability interface is composed by adapters that can drain on
+  `pagehide` or `visibilitychange`.
+- `AssetCatalogue` exposes only `get(id): Promise<LoadedAsset | undefined>`; a
+  synchronous `has` is deliberately omitted.
+- Port members are property-style
+  (`readonly save: (run: RunState) => Promise<void>`), so `strictFunctionTypes`
+  checks adapter parameters contravariantly.
+- There is no `Result<T, E>` at the port layer, a deliberate divergence from the
+  sketch above: `undefined` means absence and a rejected `Promise` means I/O
+  failure; error policy belongs to the application layer.
+- The seventh outbound seam shown in the HLD (the self-play optimization/report
+  sink) is deferred, not forgotten: roadmap item 1.2.2 scopes to six ports, and
+  self-play telemetry arrives in phase 5.
+- Persistence decisions that follow from the repository port — the durable
+  `lastAppliedSequence` cursor, atomic `commitSnapshot`, and inclusive
+  `eventsSince` — are recorded in
+  `docs/adrs/adr-0004-persist-runs-with-dexie-snapshots-and-event-logs.md`
+  §"Resolved persistence-port decisions".
+- Enforcement: `bun run lint:imports` checks layer direction, Biome
+  `noRestrictedImports` blocks literal browser and adapter imports (React,
+  React DOM, Dexie, and the application and adapter groups) in domain files, and
+  `bun run lint:domain-placeholders` (new in roadmap 1.2.2) bans
+  `any`/`unknown`, validates `@placeholder:` markers against a checked-in
+  budget, and permits no third-party or value imports in `src/domain/model` and
+  `src/domain/ports`.
+
 ## Goals and non-goals
 
 - Goals:

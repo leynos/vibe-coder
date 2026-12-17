@@ -88,7 +88,7 @@ later domain and adapter work. See HLD §"Module layout" and
   - Success: `bun check:types` passes on the empty skeleton; Biome rejects any
     file in `domain/` that imports from `adapters/`.
 
-- [ ] 1.2.2. Define the driven-port interfaces: `GameStateRepository`,
+- [x] 1.2.2. Define the driven-port interfaces: `GameStateRepository`,
   `Clock`, `RandomSource`, `AudioEventSink`, `AssetCatalogue`, and
   `TelemetrySink`.
   - Requires 1.2.1.
@@ -119,7 +119,9 @@ informs the simulation contract in phase 2. See HLD §"Domain model" and
   - See HLD §"Core aggregates".
   - Success: Valibot parse accepts valid objects and rejects invalid ones;
     `AllocationPolicy` schema enforces percentages summing to 100; type tests
-    cover all fields.
+    cover all fields; zero `@placeholder:1.3.1` markers remain in
+    `src/domain/model/` and the `PLACEHOLDER_BUDGET` in
+    `scripts/check-domain-placeholders.ts` is reduced accordingly.
 
 - [ ] 1.3.2. Implement the `ParameterPack` type and a default checked-in pack
   with all tunable constants.

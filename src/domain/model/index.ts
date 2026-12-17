@@ -7,3 +7,26 @@
  * code. See `docs/vibe-coder-high-level-design.md` section "Module layout".
  */
 
+export type {
+  AudioEvent,
+  AudioEventTag,
+} from "./audio-event";
+export type {
+  AssetId,
+  Brand,
+  IsoTimestamp,
+  MonotonicMillis,
+  RunId,
+  Seed,
+  StageId,
+  SubstreamLabel,
+  TickIndex,
+} from "./branded";
+export type {
+  DomainEvent,
+  LoadedAsset,
+  RunState,
+  RunSummary,
+  TelemetryEvent,
+} from "./placeholders";
+export type { RandomSourceSnapshot } from "./random-source-snapshot";
