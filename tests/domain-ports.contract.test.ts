@@ -233,7 +233,7 @@ describe("GameStateRepository", () => {
     ]);
     await repository.putSnapshot({
       runId: id,
-      tick: tickIndex(10),
+      tick: tickIndex(11),
       createdAt: isoTimestamp("2026-12-16T00:00:01.000Z"),
       lastAppliedSequence: 2,
       state,
@@ -254,7 +254,7 @@ describe("GameStateRepository", () => {
     // The cursor survives the snapshot, so replay after a restart needs no
     // in-memory state.
     expect(latest.lastAppliedSequence).toBe(2);
-    expect(latest.tick).toBe(tickIndex(10));
+    expect(latest.tick).toBe(tickIndex(11));
 
     // Replay resumes at the next unprocessed sequence, so the events already
     // folded into the snapshot are excluded and only the tail returns.
