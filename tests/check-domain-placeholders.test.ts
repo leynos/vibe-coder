@@ -282,6 +282,18 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     expect(messages[0]).toContain("outside src/domain");
   });
 
+  it("accepts a valid relative import even with a backslash path", () => {
+    // The path is normalized for resolution, so a Windows-style separator
+    // must not turn an in-domain import into a false violation.
+    const messages = messagesFor(
+      'import type { X } from "./model";',
+      0,
+      String.raw`src\domain\ports\x.ts`,
+    );
+
+    expect(messages).toHaveLength(0);
+  });
+
   it("rejects an escaping relative import even with a backslash path", () => {
     const messages = messagesFor(
       'import type { X } from "../../scripts/x";',
