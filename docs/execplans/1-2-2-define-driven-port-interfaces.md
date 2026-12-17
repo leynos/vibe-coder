@@ -690,6 +690,29 @@ Remediation was refactoring, not suppression:
 module rose from 6.58 to 9.9. `bun ff` still exits 0, and the 36-route loader
 probe and all rejection fixtures still pass.
 
+## Property-testing decision (2026-12-17)
+
+The pre-merge assessment asked for property coverage of the invariants this
+slice introduces. `tests/domain-ports.property.test.ts` uses `fast-check` (an
+existing dev dependency) over an in-memory fake, covering:
+
+- repository ordering: sequences are contiguous from 1 across arbitrary commit
+  histories, checked after every transition by reading the persisted history
+  back rather than the input;
+- cursor integrity: the cursor names the last persisted event, and an interior
+  gap fails;
+- inclusive replay from arbitrary bounds, and tail replay after a snapshot;
+- `RandomSource` immutability and one-word advance from generated four-word
+  states, and deterministic substream derivation per label;
+- every brand constructor returning its input unchanged.
+
+Decision: property tests bind to the **port contract over a fake**, not to a
+production adapter, because this slice deliberately ships no adapter.
+`commitSnapshot` is therefore verified as a contract, not as durability: the
+durability obligation is documented on the port for 1.4.x to implement and
+prove. Each property was mutation-checked by breaking the fake or a constructor
+and confirming the property fails, so none is vacuous.
+
 ## Outcomes & retrospective
 
 Implementation, documentation, and local validation are complete. The PR is

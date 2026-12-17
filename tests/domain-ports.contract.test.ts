@@ -227,22 +227,24 @@ describe("GameStateRepository", () => {
       state,
     });
 
-    // Then append before the snapshot that covers the appended events: a crash
-    // between the two writes must not leave a snapshot naming an event that was
-    // never persisted.
+    // The batch and the snapshot covering it are written atomically, as the
+    // port contract requires. Separate `appendEvents` plus `putSnapshot` would
+    // be unsafe under a crash, so the fixture uses `commitSnapshot`.
     //
     // SAFETY: the placeholders are opaque by design; this fake stores events
     // without inspecting them, which is exactly the adapter's contract.
-    await repository.appendEvents([
-      { runId: id, tick: tickIndex(10), sequence: 1, event: {} as DomainEvent },
-      { runId: id, tick: tickIndex(11), sequence: 2, event: {} as DomainEvent },
-    ]);
-    await repository.putSnapshot({
-      runId: id,
-      tick: tickIndex(11),
-      createdAt: isoTimestamp("2026-12-16T00:00:01.000Z"),
-      lastAppliedSequence: 2,
-      state,
+    await repository.commitSnapshot({
+      events: [
+        { runId: id, tick: tickIndex(10), sequence: 1, event: {} as DomainEvent },
+        { runId: id, tick: tickIndex(11), sequence: 2, event: {} as DomainEvent },
+      ],
+      snapshot: {
+        runId: id,
+        tick: tickIndex(11),
+        createdAt: isoTimestamp("2026-12-16T00:00:01.000Z"),
+        lastAppliedSequence: 2,
+        state,
+      },
     });
 
     // The tail arrives after the snapshot; replay must include it.

@@ -216,6 +216,28 @@ describe("GameStateRepository ordering properties", () => {
     await fc.assert(property);
   });
 
+  it("honours any inclusive replay bound", async () => {
+    const property = fc.asyncProperty(
+      fc.integer({ min: 1, max: 6 }),
+      fc.integer({ min: 0, max: 8 }),
+      async (eventCount, fromSequence) => {
+        const { repository } = inMemoryRepository();
+        const commit = buildCommit(1, eventCount, tickIndex(1));
+        await repository.commitSnapshot(commit);
+
+        const replayed = await repository.eventsSince(RUN, fromSequence);
+        const expected = commit.events
+          .map((entry) => entry.sequence)
+          .filter((sequence) => sequence >= fromSequence);
+
+        // The bound is inclusive and order is preserved.
+        expect(replayed.map((entry) => entry.sequence)).toEqual(expected);
+      },
+    );
+
+    await fc.assert(property);
+  });
+
   it("replays the tail after a snapshot when later events are appended", async () => {
     const property = fc.asyncProperty(
       fc.integer({ min: 1, max: 4 }),
@@ -245,42 +267,83 @@ describe("GameStateRepository ordering properties", () => {
   });
 });
 
-/** A fake immutable random source over a four-word state. */
-function fakeSource(state: readonly [number, number, number, number]): RandomSource {
+/** A four-word random-source state. */
+type FourWords = readonly [number, number, number, number];
+
+/**
+ * A fake immutable random source over a four-word state.
+ *
+ * Each draw returns word 0 and advances it, leaving the other words alone, so
+ * the property can predict the state after any number of draws from any start.
+ *
+ * @param state - Starting four-word state.
+ * @returns A `RandomSource` that never mutates `state`.
+ *
+ * @example
+ * ```ts
+ * fakeSource([0, 0, 0, 0]).nextUint32(); // [0, source with [1, 0, 0, 0]]
+ * ```
+ */
+function fakeSource(state: FourWords): RandomSource {
+  // Wrap like a real PRNG, so a state near 2^32 does not drift off-word.
+  const advanced: FourWords = [maskUint32(state[0] + 1), state[1], state[2], state[3]];
   return {
-    nextUint32: () => [state[0], fakeSource([state[0] + 1, state[1], state[2], state[3]])],
-    nextUnitInterval: () => [
-      state[0] / 2 ** 32,
-      fakeSource([state[0] + 1, state[1], state[2], state[3]]),
-    ],
-    fork: (label) => fakeSource([label.length, 0, 0, 0]),
+    nextUint32: () => [state[0], fakeSource(advanced)],
+    nextUnitInterval: () => [state[0] / 2 ** 32, fakeSource(advanced)],
+    fork: (label) => fakeSource([label.length, state[1], state[2], state[3]]),
     snapshot: () => ({ name: "sfc32", variant: "bryc-2022", version: 1, state }),
   };
 }
 
+/**
+ * Reduce a number to an unsigned 32-bit value.
+ *
+ * @param value - Any integer.
+ * @returns `value` modulo 2^32, as an unsigned integer.
+ *
+ * @example
+ * ```ts
+ * maskUint32(2 ** 32); // 0
+ * ```
+ */
+function maskUint32(value: number): number {
+  return value >>> 0;
+}
+
+/** Arbitrary four-word states, each word a uint32 value. */
+const FOUR_WORD_STATE: fc.Arbitrary<FourWords> = fc.tuple(
+  fc.integer({ min: 0, max: 4_294_967_295 }),
+  fc.integer({ min: 0, max: 4_294_967_295 }),
+  fc.integer({ min: 0, max: 4_294_967_295 }),
+  fc.integer({ min: 0, max: 4_294_967_295 }),
+);
+
 describe("RandomSource transition properties", () => {
   it("advances the state by exactly one word per draw and never mutates", () => {
     const property = fc.asyncProperty(
+      FOUR_WORD_STATE,
       fc.array(fc.constant(null), { minLength: 1, maxLength: 8 }),
-      async (draws) => {
+      async (start, draws) => {
         // Keep the *original* source object, and a copy of its state, so the
         // property checks that object after the draws rather than rebuilding
         // an equivalent one.
-        const original = fakeSource([0, 0, 0, 0]);
+        const original = fakeSource(start);
         const initial = [...original.snapshot().state];
         let source = original;
 
         for (const [index] of draws.entries()) {
           const [value, next] = source.nextUint32();
-          expect(value).toBe(index);
+          expect(value).toBe(maskUint32(start[0] + index));
           source = next;
         }
 
         // The original source is untouched, and the advanced source moved by
-        // exactly the number of draws.
-        expect(initial).toEqual([0, 0, 0, 0]);
-        expect([...original.snapshot().state]).toEqual([0, 0, 0, 0]);
-        expect(source.snapshot().state[0]).toBe(draws.length);
+        // exactly the number of draws, leaving the other words alone.
+        expect(initial).toEqual([...start]);
+        expect([...original.snapshot().state]).toEqual([...start]);
+        const advanced = source.snapshot().state;
+        expect(advanced[0]).toBe(maskUint32(start[0] + draws.length));
+        expect([advanced[1], advanced[2], advanced[3]]).toEqual([start[1], start[2], start[3]]);
       },
     );
 

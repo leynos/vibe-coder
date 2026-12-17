@@ -149,6 +149,12 @@ export interface EventLog {
    *
    * INVARIANT: the log is append-only and monotonic in `sequence`. There is no
    * update and no delete, so replay can trust that history never rewrites.
+   *
+   * WHO ENFORCES IT: the adapter. The port cannot check a sequence across
+   * calls, so an implementation must reject or order out-of-sequence appends.
+   * A test fake that stores events verbatim does not enforce it, and a test
+   * relying on the invariant must use a fake that does, or assert the invariant
+   * itself.
    */
   readonly appendEvents: (entries: readonly EventLogEntry[]) => Promise<void>;
   /**
