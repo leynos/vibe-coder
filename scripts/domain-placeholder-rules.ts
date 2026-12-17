@@ -171,7 +171,7 @@ function dedupeViolations(
  *
  * @example
  * ```ts
- * renamePath(violation, "src\domain\x.ts").path; // "src\domain\x.ts"
+ * renamePath(violation, String.raw`src\domain\x.ts`).path; // "src\domain\x.ts"
  * ```
  */
 function renamePath(

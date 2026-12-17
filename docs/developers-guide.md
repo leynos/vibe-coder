@@ -444,10 +444,12 @@ export interface RunIndex {
   readonly list: () => Promise<readonly RunSummary[]>;
 }
 
-// SnapshotStore covers point reads by [runId, tick] and atomic commits.
+// SnapshotStore covers atomic commits and point reads by [runId, tick].
 export interface SnapshotStore {
   readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
+  readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
   readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;
+  readonly snapshotAt: (key: SnapshotKey) => Promise<RunSnapshot | undefined>;
 }
 
 // EventLog covers the append-only, ordered event stream.
@@ -484,6 +486,12 @@ fallback, not a completion guarantee.
 rejects `any` and `unknown`, validates `@placeholder:` markers against a
 checked-in budget, and refuses any import that leaves `src/domain` or pulls in
 a runtime package, including `require`, `import()`, and `import X = require()`.
+
+The loader rule is syntactic, so it catches a `require` written where it is
+used, but not one reached through an alias
+(`const g = globalThis; g["require"]("x")`) or an arbitrary computed property.
+Closing that needs resolved type information the guard does not use. Treat the
+rule as a strong tripwire, not a sealed boundary.
 
 A port must:
 
