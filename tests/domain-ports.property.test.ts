@@ -76,7 +76,7 @@ function inMemoryRepository(): InMemoryRepository {
     save: () => Promise.resolve(),
     load: () => Promise.resolve(EMPTY_STATE),
     list: () => Promise.resolve([]),
-    commitSnapshot: (commit: SnapshotCommit) => {
+    commitSnapshot: async (commit: SnapshotCommit) => {
       // Enforce the port's ordering invariant here, so the properties exercise
       // a check rather than accumulating whatever they are handed.
       const lastStored = events.at(-1)?.sequence ?? 0;
@@ -93,7 +93,6 @@ function inMemoryRepository(): InMemoryRepository {
       }
       events.push(...commit.events);
       snapshots.push(commit.snapshot);
-      return Promise.resolve();
     },
     putSnapshot: (snapshot: RunSnapshot) => {
       snapshots.push(snapshot);
@@ -103,7 +102,7 @@ function inMemoryRepository(): InMemoryRepository {
       Promise.resolve(snapshots.toSorted((left, right) => left.tick - right.tick).at(-1)),
     snapshotAt: (key) =>
       Promise.resolve(snapshots.find((s) => s.runId === key[0] && s.tick === key[1])),
-    appendEvents: (entries: readonly EventLogEntry[]) => {
+    appendEvents: async (entries: readonly EventLogEntry[]) => {
       const lastStored = events.at(-1)?.sequence ?? 0;
       entries.forEach((entry, offset) => {
         if (entry.sequence !== lastStored + offset + 1) {
@@ -113,7 +112,6 @@ function inMemoryRepository(): InMemoryRepository {
         }
       });
       events.push(...entries);
-      return Promise.resolve();
     },
     eventsSince: (_id: RunId, fromSequence: number) =>
       Promise.resolve(events.filter((entry) => entry.sequence >= fromSequence)),
@@ -236,6 +234,53 @@ describe("GameStateRepository ordering properties", () => {
     });
 
     await fc.assert(property);
+  });
+
+  it("rejects an invalid append without changing stored state", async () => {
+    const { repository, events, snapshots } = inMemoryRepository();
+    await repository.commitSnapshot(buildCommit(1, 2, tickIndex(1)));
+
+    const before = { events: events().length, snapshots: snapshots().length };
+
+    // A gap in the sequence must be refused, and nothing must be stored.
+    // SAFETY: the fake never inspects event payloads or state shape.
+    await expect(
+      repository.commitSnapshot({
+        events: [{ runId: RUN, tick: tickIndex(2), sequence: 5, event: {} as DomainEvent }],
+        snapshot: {
+          runId: RUN,
+          tick: tickIndex(2),
+          createdAt: isoTimestamp("2026-12-17T00:00:00.000Z"),
+          lastAppliedSequence: 5,
+          state: {} as RunState,
+        },
+      }),
+    ).rejects.toThrow(/non-contiguous/);
+
+    expect(events().length).toBe(before.events);
+    expect(snapshots().length).toBe(before.snapshots);
+  });
+
+  it("rejects a cursor that does not cover its batch", async () => {
+    const { repository, events, snapshots } = inMemoryRepository();
+
+    // SAFETY: the fake never inspects event payloads or state shape.
+    await expect(
+      repository.commitSnapshot({
+        events: [{ runId: RUN, tick: tickIndex(1), sequence: 1, event: {} as DomainEvent }],
+        snapshot: {
+          runId: RUN,
+          tick: tickIndex(1),
+          createdAt: isoTimestamp("2026-12-17T00:00:00.000Z"),
+          // Claims to have applied two events, but the batch holds one.
+          lastAppliedSequence: 2,
+          state: {} as RunState,
+        },
+      }),
+    ).rejects.toThrow(/does not cover/);
+
+    expect(events()).toHaveLength(0);
+    expect(snapshots()).toHaveLength(0);
   });
 
   it("honours any inclusive replay bound", async () => {

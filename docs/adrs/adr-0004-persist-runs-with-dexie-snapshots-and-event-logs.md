@@ -95,6 +95,25 @@ db.version(1).stores({
 });
 ```
 
+## Resolved persistence-port decisions
+
+Roadmap item 1.2.2 fixed the `GameStateRepository` contract. These decisions
+govern how the Dexie adapter (1.4.x) must implement it.
+
+- **The replay cursor is durable.** `RunSnapshot.lastAppliedSequence` records
+  the highest event sequence already folded into the snapshot's state. Without
+  it, a restart cannot tell which events a snapshot covers and would replay
+  them. The Dexie `runSnapshots` row therefore carries this column.
+- **Snapshots are written atomically with their events.** `commitSnapshot`
+  persists a batch and the snapshot covering it under one transaction, so a
+  crash leaves either both or neither. `putSnapshot` is safe alone only for the
+  initial snapshot (cursor 0) and for snapshots with no pending events.
+- **`eventsSince` is inclusive.** Replay passes the _next unprocessed_
+  sequence, not the last handled one.
+- **Sequences are run-unique and monotonic**, never restarting per tick; `0` is
+  the empty-log sentinel and the first event is `1`. The adapter enforces this;
+  the port cannot check a sequence across calls.
+
 ## Goals and non-goals
 
 - Goals:

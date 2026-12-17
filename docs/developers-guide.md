@@ -437,6 +437,7 @@ export type SnapshotCommit = {
   readonly events: readonly EventLogEntry[];
   readonly snapshot: RunSnapshot;
 };
+export type SnapshotKey = readonly [runId: RunId, tick: TickIndex];
 
 export interface RunIndex {
   readonly save: (run: RunState) => Promise<void>;

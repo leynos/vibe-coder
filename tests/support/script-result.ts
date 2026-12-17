@@ -11,3 +11,13 @@ export type ScriptResult = {
   stdout: string;
   stderr: string;
 };
+
+/**
+ * Headroom for tests that spawn a `bun` child process.
+ *
+ * Bun's default 5 s timeout is tight when the whole suite runs in parallel and
+ * the host is busy; a cold start alone can approach it. The scripts themselves
+ * finish well under a second, so the longer bound only absorbs scheduling
+ * delay.
+ */
+export const SCRIPT_TIMEOUT_MS = 30_000;

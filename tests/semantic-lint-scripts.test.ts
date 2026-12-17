@@ -11,23 +11,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { ScriptResult } from "./support/script-result";
+import { SCRIPT_TIMEOUT_MS, type ScriptResult } from "./support/script-result";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const CLASS_LIST_SCRIPT = path.join(REPO_ROOT, "scripts/check-classlist-length.ts");
 const HARDCODED_STRINGS_SCRIPT = path.join(REPO_ROOT, "scripts/check-hardcoded-strings.ts");
 const NEAR_DUPLICATE_SCRIPT = path.join(REPO_ROOT, "scripts/find-near-duplicate-classes.ts");
 const CONFIG_PATH = "tools/semantic-lint.config.json";
-
-/**
- * Headroom for tests that spawn a script.
- *
- * Bun's default 5 s timeout is tight when the whole suite runs in parallel and
- * the host is busy; a cold `bun` start alone can approach it. The scripts
- * themselves finish in well under a second, so a longer timeout only absorbs
- * scheduling delay.
- */
-const SCRIPT_TIMEOUT_MS = 30_000;
 
 let fixtureRoot = "";
 

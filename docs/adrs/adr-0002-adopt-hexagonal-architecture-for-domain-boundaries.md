@@ -153,6 +153,11 @@ from it, that divergence is called out explicitly.
 - The seventh outbound seam shown in the HLD (the self-play optimization/report
   sink) is deferred, not forgotten: roadmap item 1.2.2 scopes to six ports, and
   self-play telemetry arrives in phase 5.
+- Persistence decisions that follow from the repository port — the durable
+  `lastAppliedSequence` cursor, atomic `commitSnapshot`, and inclusive
+  `eventsSince` — are recorded in
+  `docs/adrs/adr-0004-persist-runs-with-dexie-snapshots-and-event-logs.md`
+  §"Resolved persistence-port decisions".
 - Enforcement: `bun run lint:imports` checks layer direction, Biome
   `noRestrictedImports` blocks literal browser and adapter imports (React,
   React DOM, Dexie, and the application and adapter groups) in domain files, and
