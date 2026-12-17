@@ -13,10 +13,16 @@
  *   **a guarded file may not reference a module loader in a value position.**
  *
  * Whether the reference is then called, bound, aliased, or passed around is
- * irrelevant: every route ends in a load the guard cannot follow. The only
- * exemptions are positions where the word is a *name* rather than a reference —
- * an object key, a class or type member — and type positions such as
- * `typeof require`, which are erased.
+ * irrelevant. The only exemptions are positions where the word is a *name*
+ * rather than a reference — an object key, a class or type member — and type
+ * positions such as `typeof require`, which are erased.
+ *
+ * LIMITATION: the rule is syntactic. A receiver that is itself an alias
+ * (`const g = globalThis; g["require"]("x")`) is not followed, and neither is
+ * a `require` reached through an arbitrary computed property. Closing that
+ * needs resolved type information, which this guard does not use.
+ * `import.meta` is the exception: it is rejected the moment it appears, so
+ * aliasing it cannot help.
  *
  * The module is split into small, table-driven predicates so that adding a
  * declaration form is a new table entry rather than another branch.
@@ -30,7 +36,7 @@
 import ts from "typescript";
 
 import { isDeclarationName, isTypePosition } from "./domain-declaration-position";
-import { expressionText, wrapUnwrap } from "./typescript-expression";
+import { expressionText, isErasedWrapper, wrapUnwrap } from "./typescript-expression";
 
 /** Receivers that own a module-loading `require`. */
 const LOADER_RECEIVERS = new Set(["import.meta", "module", "globalThis", "global"]);
@@ -95,7 +101,8 @@ function isNameOnlyPosition(node: ts.Node): boolean {
  * ```
  */
 function isMetaPropertyReference(node: ts.Node): boolean {
-  if (!ts.isMetaProperty(node)) {
+  // `ts.isMetaProperty` also matches `new.target`, which is not a loader.
+  if (!ts.isMetaProperty(node) || node.keywordToken !== ts.SyntaxKind.ImportKeyword) {
     return false;
   }
 
@@ -191,13 +198,18 @@ function isNestedInMetaAccess(node: ts.Node): boolean {
  * ```
  */
 function isWrapperNode(node: ts.Node): boolean {
-  return (
-    ts.isParenthesizedExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isTypeAssertionExpression(node)
-  );
+  if (
+    !ts.isParenthesizedExpression(node) &&
+    !ts.isNonNullExpression(node) &&
+    !ts.isAsExpression(node) &&
+    !ts.isSatisfiesExpression(node) &&
+    !ts.isTypeAssertionExpression(node)
+  ) {
+    return false;
+  }
+
+  // Each branch above narrows `node` to a wrapper expression.
+  return isErasedWrapper(node);
 }
 
 function isNestedInWrappedMetaAccess(node: ts.Node): boolean {
@@ -228,7 +240,12 @@ function isAccessExpression(
  * ```
  */
 function isMetaExpression(expression: ts.Expression | undefined): boolean {
-  return expression !== undefined && ts.isMetaProperty(wrapUnwrap(expression));
+  if (expression === undefined) {
+    return false;
+  }
+
+  const unwrapped = wrapUnwrap(expression);
+  return ts.isMetaProperty(unwrapped) && unwrapped.keywordToken === ts.SyntaxKind.ImportKeyword;
 }
 
 /**

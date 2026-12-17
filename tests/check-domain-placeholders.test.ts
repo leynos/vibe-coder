@@ -226,6 +226,10 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
 
   const nonAcquisitionCases = [
     ["a type member named require", "export type Requirement = { readonly require: boolean };"],
+    [
+      "new.target, which is not a module loader",
+      "class A { constructor() { if (new.target === A) { throw new Error('x'); } } }",
+    ],
     ["an ordinary value read named require", "export const r = rules.require;"],
     ["a property key named require", "const rules = { require: (v: boolean) => v };"],
   ] as const;
@@ -256,6 +260,17 @@ describe("findDomainPlaceholderViolations — import hygiene", () => {
     const messages = messagesFor(
       'import type { X } from "@domain/../../scripts/import-boundaries";',
       0,
+    );
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("outside src/domain");
+  });
+
+  it("rejects an escaping relative import even with a backslash path", () => {
+    const messages = messagesFor(
+      'import type { X } from "../../scripts/x";',
+      0,
+      String.raw`src\domain\ports\x.ts`,
     );
 
     expect(messages).toHaveLength(1);

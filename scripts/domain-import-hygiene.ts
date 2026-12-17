@@ -22,7 +22,11 @@
  * ```
  */
 
-import posix from "node:path";
+// The named `posix` export, not the default: the default is the platform path
+// module, whose `join` returns backslashes on Windows and would defeat the
+// containment check below.
+// oxlint-disable-next-line unicorn/import-style -- default export is platform-specific
+import { posix } from "node:path";
 
 import ts from "typescript";
 
@@ -348,7 +352,7 @@ function describeImportViolation(
 }
 
 /**
- * A normalised repository path that knows whether it is inside the domain.
+ * A normalized repository path that knows whether it is inside the domain.
  *
  * @example
  * ```ts

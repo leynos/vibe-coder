@@ -756,9 +756,10 @@ Against the four observable outcomes in "Purpose / big picture":
 
 - **1.2.3 (in-memory stubs).** The stubs must populate `lastAppliedSequence`
   and use run-unique sequences starting at 1, per the now-explicit contract.
-  They can also reuse the `GameStateRepository` fake in
-  `tests/domain-ports.contract.test.ts`; it is deliberately written as an
-  in-memory reference.
+  They can reuse the `GameStateRepository` fake in
+  `tests/domain-ports.contract.test.ts` as a starting point, but it is
+  single-run only: it stores every save under a fixed run id, so a multi-run
+  stub must key by the supplied run identity.
 - **1.3.1 (aggregates).** Replacing the placeholders requires lowering
   `PLACEHOLDER_BUDGET` by one per retired marker; this is now a roadmap success
   criterion. The opaque `unique symbol` key means the replacement is a genuine
@@ -1053,8 +1054,15 @@ export interface RunIndex {
   readonly list: () => Promise<readonly RunSummary[]>;
 }
 
+/** A batch of events plus the snapshot covering them, written as one unit. */
+export type SnapshotCommit = {
+  readonly events: readonly EventLogEntry[];
+  readonly snapshot: RunSnapshot;
+};
+
 /** Point-read snapshot store keyed by [runId, tick]. */
 export interface SnapshotStore {
+  readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
   readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
   readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;
   readonly snapshotAt: (key: SnapshotKey) => Promise<RunSnapshot | undefined>;
@@ -1269,11 +1277,13 @@ regression.
 
 ## Idempotence and recovery
 
-Every step is additive (new files, barrel re-exports, one new script, doc
-edits). Re-running gates is safe. To roll back a milestone, `git restore` the
-new files and revert the barrel/`package.json`/budget edits; nothing is
-destructive and no data migration is involved. Commit per milestone so any
-milestone can be reverted independently via `git revert`.
+Every step is additive (new files, barrel re-exports, one new script,
+documentation edits). Re-running gates is safe. Commit per milestone, then roll
+back with `git revert <commit>`: this removes a milestone's *new* files as well
+as restoring edited ones, which `git restore` cannot do for untracked
+additions. Before any commit, `git restore` only reverts edits to tracked
+files; delete new files explicitly (`git clean -f <path>` for untracked ones).
+Nothing is destructive and no data migration is involved.
 
 ## Artefacts and notes
 

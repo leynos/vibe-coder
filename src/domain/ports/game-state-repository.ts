@@ -133,7 +133,7 @@ export interface SnapshotStore {
    * Safe as a separate write only when no event is pending: use it for the
    * initial snapshot (cursor 0) and for snapshots taken without new events.
    * When a snapshot covers newly appended events, write both through
-   * {@link SnapshotStore.commitSnapshot} so a crash cannot desynchronise them.
+   * {@link SnapshotStore.commitSnapshot} so a crash cannot desynchronize them.
    */
   readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
   /** Return the highest-tick snapshot for a run, if any. */

@@ -90,8 +90,15 @@ export function findDomainPlaceholderViolations(
 
     // A `.tsx` file needs the TSX grammar; under the TS grammar JSX produces
     // recovery errors and the recovered AST can hide what the rules inspect.
+    // Normalize separators once, so a backslash path cannot defeat the
+    // containment check that resolves relative imports.
+    const normalizedFile: SourceFileInput = {
+      path: file.path.split("\\").join("/"),
+      sourceText: file.sourceText,
+    };
+
     const source = ts.createSourceFile(
-      file.path,
+      normalizedFile.path,
       file.sourceText,
       ts.ScriptTarget.Latest,
       true,
@@ -99,12 +106,12 @@ export function findDomainPlaceholderViolations(
     );
 
     violations.push(
-      ...findMarkerViolations(file, source, (count) => {
+      ...findMarkerViolations(normalizedFile, source, (count) => {
         markerCount += count;
       }),
-      ...findForbiddenTypeViolations(file, source),
+      ...findForbiddenTypeViolations(normalizedFile, source),
       // Import hygiene is a separate rule group; see ./domain-import-hygiene.
-      ...findImportHygieneViolations(file, source),
+      ...findImportHygieneViolations(normalizedFile, source),
     );
   }
 

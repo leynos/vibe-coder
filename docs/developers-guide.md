@@ -424,9 +424,19 @@ export interface RunIndex {
   readonly list: () => Promise<readonly RunSummary[]>;
 }
 
-// SnapshotStore covers point reads by [runId, tick]; EventLog covers the
-// append-only, ordered event stream. Both are declared in this same file; one
-// adapter implements all three.
+// SnapshotStore covers point reads by [runId, tick] and atomic commits.
+export interface SnapshotStore {
+  readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
+  readonly latestSnapshot: (runId: RunId) => Promise<RunSnapshot | undefined>;
+}
+
+// EventLog covers the append-only, ordered event stream.
+export interface EventLog {
+  readonly appendEvents: (entries: readonly EventLogEntry[]) => Promise<void>;
+  readonly eventsSince: (runId: RunId, fromSequence: number) => Promise<readonly EventLogEntry[]>;
+}
+
+// One adapter implements all three.
 export type GameStateRepository = RunIndex & SnapshotStore & EventLog;
 ```
 

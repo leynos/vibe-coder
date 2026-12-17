@@ -33,6 +33,10 @@ const ERASED_WRAPPERS = [
  * // (import.meta as M)   -> import.meta
  * ```
  */
+export function isErasedWrapper(expression: ts.Expression): boolean {
+  return ERASED_WRAPPERS.some((isWrapper) => isWrapper(expression));
+}
+
 export function wrapUnwrap(expression: ts.Expression): ts.Expression {
   for (const isWrapper of ERASED_WRAPPERS) {
     if (isWrapper(expression)) {
