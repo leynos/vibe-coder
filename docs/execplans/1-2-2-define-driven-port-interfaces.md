@@ -713,6 +713,29 @@ durability obligation is documented on the port for 1.4.x to implement and
 prove. Each property was mutation-checked by breaking the fake or a constructor
 and confirming the property fails, so none is vacuous.
 
+## Hosted review record (2026-12-17)
+
+The ExecPlan completeness assessment ran as a tagged issue-comment conversation
+and returned "not complete" twice before clearing. Every finding was reproduced
+against the code before acting. The substantive repairs it forced:
+
+- a computed loader key (`import.meta[("require")]`, `import.meta[key]`) and a
+  receiver alias that the rule did not cover;
+- `.js`/`.jsx`/`.mjs`/`.cjs` files escaping the scan;
+- the replay fixture passing three times while still violating the documented
+  cursor contract (initial snapshot at cursor 0, sequences from 1, append
+  before the covering snapshot, snapshot tick matching the event it covers);
+- the `RunSnapshot` cursor, `commitSnapshot`, and the adapter obligation;
+- property tests that compared values with a second call rather than the
+  source, and that did not read persisted state back.
+
+The first formal review then raised eleven inline findings, several of them
+real defects rather than style: `new.target` was misreported as a loader, a
+backslash path could defeat the containment check, and
+`import posix from "node:path"` bound the platform module, which breaks on
+Windows. All were fixed, and the guard's own property test now covers the
+receiver/access/wrapper axes that fixtures alone had covered.
+
 ## Outcomes & retrospective
 
 Implementation, documentation, and local validation are complete. The PR is
