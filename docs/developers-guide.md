@@ -430,6 +430,27 @@ Members are property-style rather than methods so that `strictFunctionTypes`
 checks adapter parameters contravariantly, catching an adapter that narrows a
 port's parameter type.
 
+The six driven ports and their contracts:
+
+| Port                  | Methods                                                                                              | Notes                                                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GameStateRepository` | `save`, `load`, `list`; `putSnapshot`, `latestSnapshot`, `snapshotAt`; `appendEvents`, `eventsSince` | Segregated into `RunIndex`, `SnapshotStore`, `EventLog`. `RunSnapshot.lastAppliedSequence` is the durable replay cursor; `eventsSince` is inclusive. |
+| `Clock`               | `now`, `monotonicMillis`                                                                             | Never read by the pure tick, which receives `dtSeconds`.                                                                                             |
+| `RandomSource`        | `nextUint32`, `nextUnitInterval`, `fork`, `snapshot`                                                 | Pure and immutable: each draw returns `[value, next]`. `fork` takes a branded `SubstreamLabel`.                                                      |
+| `AudioEventSink`      | `emit`                                                                                               | Fire-and-forget. A sink never throws: a throw would corrupt the tick.                                                                                |
+| `TelemetrySink`       | `record`                                                                                             | Fire-and-forget; same never-throws invariant.                                                                                                        |
+| `AssetCatalogue`      | `get`                                                                                                | `undefined` means absent; a rejected Promise means the load failed.                                                                                  |
+
+Adapters that buffer work may also implement the optional `Flushable` capability
+(`flush`), composed as `AudioEventSink & Flushable`. Flush on
+`visibilitychange` while the page can still run; `pagehide` is a best-effort
+fallback, not a completion guarantee.
+
+`bun run lint:domain-placeholders` enforces the port rules mechanically: it
+rejects `any` and `unknown`, validates `@placeholder:` markers against a
+checked-in budget, and refuses any import that leaves `src/domain` or pulls in
+a runtime package, including `require`, `import()`, and `import X = require()`.
+
 A port must:
 
 - Contain only types, interfaces, and type aliases.

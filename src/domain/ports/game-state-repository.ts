@@ -20,16 +20,11 @@
  *
  * @example
  * ```ts
- * // A run always has an initial snapshot before its first append. Without one,
- * // a crash after `appendEvents` would leave events that no snapshot covers.
- * await repository.putSnapshot(initialSnapshot);
- *
- * // Then append the batch before the snapshot that covers it: a crash between
- * // the two writes must never leave a snapshot whose `lastAppliedSequence`
- * // names an event that was never persisted. Later events append as they occur.
- * await repository.appendEvents(batchCoveredBySnapshot);
- * await repository.putSnapshot(snapshot);
- * await repository.appendEvents(laterEvents);
+ * // Commit the events and the snapshot that covers them as one durable unit,
+ * // so a crash can never leave a cursor naming an event that was not stored.
+ * // A fresh run starts from an initial snapshot whose cursor is 0; the first
+ * // committed event is sequence 1.
+ * await repository.commitSnapshot({ events: batch, snapshot });
  *
  * // The snapshot records how far it had replayed, so a restart needs no
  * // in-memory cursor. `eventsSince` is inclusive, hence the `+ 1`.
@@ -108,8 +103,30 @@ export interface RunIndex {
   readonly list: () => Promise<readonly RunSummary[]>;
 }
 
+/**
+ * A batch of events plus the snapshot that covers them, persisted as one
+ * durable unit.
+ *
+ * Persisting the pair atomically is what makes a crash safe: either both the
+ * events and the cursor that names them survive, or neither does, so a
+ * restart can never see a cursor pointing at an event that was not stored.
+ */
+export type SnapshotCommit = {
+  /** Events applied since the previous commit, in ascending sequence order. */
+  readonly events: readonly EventLogEntry[];
+  /** The snapshot whose `lastAppliedSequence` covers exactly those events. */
+  readonly snapshot: RunSnapshot;
+};
+
 /** Point-read snapshot store keyed by `[runId, tick]`. */
 export interface SnapshotStore {
+  /**
+   * Persist a batch of events and the snapshot covering them atomically.
+   *
+   * Prefer this over separate `appendEvents` and `putSnapshot` calls: only the
+   * atomic form guarantees the cursor never names a missing event.
+   */
+  readonly commitSnapshot: (commit: SnapshotCommit) => Promise<void>;
   /** Store one snapshot. Re-putting the same key overwrites it. */
   readonly putSnapshot: (snapshot: RunSnapshot) => Promise<void>;
   /** Return the highest-tick snapshot for a run, if any. */

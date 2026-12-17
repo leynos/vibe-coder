@@ -45,6 +45,7 @@ import type {
   RandomSource,
   RunIndex,
   RunSnapshot,
+  SnapshotCommit,
   SnapshotStore,
   TelemetrySink,
 } from "@domain/ports";
@@ -122,6 +123,11 @@ function fakeRepository(): GameStateRepository {
     load: (id: RunId) => Promise.resolve(runs.get(id)),
     // SAFETY: an empty archive listing is a valid, fully-typed value.
     list: () => Promise.resolve([] as readonly RunSummary[]),
+    commitSnapshot: (commit: SnapshotCommit) => {
+      events.push(...commit.events);
+      snapshots.set(`${commit.snapshot.runId}@${commit.snapshot.tick}`, commit.snapshot);
+      return Promise.resolve();
+    },
     putSnapshot: (snapshot: RunSnapshot) => {
       snapshots.set(`${snapshot.runId}@${snapshot.tick}`, snapshot);
       return Promise.resolve();

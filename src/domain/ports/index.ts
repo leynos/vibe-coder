@@ -21,6 +21,7 @@ export type {
   GameStateRepository,
   RunIndex,
   RunSnapshot,
+  SnapshotCommit,
   SnapshotKey,
   SnapshotStore,
 } from "./game-state-repository";
