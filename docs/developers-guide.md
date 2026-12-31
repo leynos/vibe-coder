@@ -70,7 +70,8 @@ bun semantic     # Full semantic lint pass
 `make lint` also runs `yamllint --strict` over every tracked YAML file and
 `actionlint` over the workflows. Put yamllint 1.38.0
 (`uv tool install 'yamllint==1.38.0'`) and actionlint 1.7.12 on `PATH`; CI
-installs them with the shared `install-yaml-lint` action.
+installs them with the shared `install-yaml-lint` action. Install ShellCheck
+too: without it actionlint skips the `run:` scripts.
 
 `make lint` runs Biome's CI check followed by Oxlint. Oxlint applies the pinned
 Unicorn and Deslop plugins configured in `.oxlintrc.json`; ADR 012 records the
@@ -948,12 +949,9 @@ requiring a separate persistent Python environment. The same job runs
 `bun run docs:check` unconditionally, so the documentation gate fails CI in its
 own right rather than only through the `test:all` aggregate.
 
-That job also runs Oxlint as its own unconditional step after `bun semantic`.
-`bun semantic` covers Biome but not Oxlint, and no other CI job runs
-`make lint`, so without the separate step the Unicorn and Deslop rules in
-`.oxlintrc.json` would only ever run on a developer's machine. The step invokes
-the committed `bun run oxlint` script, so it applies the same rule set that
-`make lint` applies locally after Biome; ADR 012 records the decision.
+That job also runs `make lint` as its own unconditional step after
+`bun semantic`. It applies Biome, the Oxlint rule set in `.oxlintrc.json`,
+strict `yamllint` and `actionlint`; ADR 012 records the Oxlint decision.
 `tests/workflow-runners.config.test.ts` asserts the step exists and carries no
 `if:` condition, and `tests/oxlint.config.test.ts` asserts `make lint` runs
 Biome before Oxlint.
@@ -971,8 +969,9 @@ as well, so deleting `build-test` still fails a check that runs.
 The semantic-lint, build-test, and Pages build and deployment jobs run on the
 GitHub-hosted `ubuntu-latest` runner. `tests/workflow-runners.config.test.ts`
 parses every workflow and fails if any job names another runner, so a
-self-hosted label cannot return unnoticed. The repository therefore declares no
-self-hosted labels and carries no `.github/actionlint.yaml`.
+self-hosted label cannot return unnoticed. `.github/actionlint.yaml` is the
+estate's shared copy, which lists the `ubicloud-*` labels for actionlint; no
+workflow here uses one.
 
 ______________________________________________________________________
 
