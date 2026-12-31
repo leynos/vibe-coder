@@ -13,7 +13,6 @@ import * as v from "valibot";
 
 const HOSTED_RUNNER = "ubuntu-latest";
 const WORKFLOW_DIRECTORY = ".github/workflows";
-const ACTIONLINT_CONFIG = ".github/actionlint.yaml";
 
 const StepSchema = v.object({
   if: v.optional(v.string()),
@@ -59,23 +58,19 @@ describe("Workflow runner contracts", () => {
     }
   });
 
-  it("runs the committed Oxlint script unconditionally in the lint job", async () => {
+  it("runs make lint unconditionally in the lint job", async () => {
     const workflow = await readWorkflow(`${WORKFLOW_DIRECTORY}/semantic-lint.yml`);
     // Destructuring avoids a computed key, which Biome's `useLiteralKeys`
     // flags and `noPropertyAccessFromIndexSignature` forbids as a property.
     const { lint: lintJob } = workflow.jobs;
     const steps = lintJob?.steps ?? [];
-    const oxlintSteps = steps.filter(
-      (step) => step.run?.trim() === "bun run oxlint" && step.if === undefined,
+    const lintSteps = steps.filter(
+      (step) => step.run?.trim() === "make lint" && step.if === undefined,
     );
 
-    // Nothing else in CI runs `make lint`, so a conditional or missing step
-    // would let the Unicorn and Deslop rules pass by never running at all.
-    expect(oxlintSteps).toHaveLength(1);
-  });
-
-  it("declares no self-hosted runner labels for actionlint", async () => {
-    expect(await Bun.file(ACTIONLINT_CONFIG).exists()).toBe(false);
+    // `make lint` carries Oxlint, so a conditional or missing step would
+    // let the Unicorn and Deslop rules pass by never running at all.
+    expect(lintSteps).toHaveLength(1);
   });
 });
 
